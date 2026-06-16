@@ -869,8 +869,10 @@ async function computeMaintenanceTarget(date = new Date()) {
 
 // Build a compact, LLM-ingestible dump of every entry as TSV (tab-separated so
 // free-text notes never need comma-quoting), with a short metadata preamble.
-// Maintenance targets are intentionally omitted — they're derivable from weight +
-// the activity multiplier, so shipping them would just be redundant bytes.
+// Self-contained for offline analysis: carries the per-entry AI context (title /
+// kcal / reasoning, so estimation lean is visible), the global Gemini context
+// blobs from the preamble, and a trailing DailyTargets section so deficit-vs-
+// results analysis works from a single paste.
 async function buildAnalysisDump() {
   const all = await db.entries.toArray();
   all.sort((a, b) => a.timestamp - b.timestamp);
@@ -878,14 +880,30 @@ async function buildAnalysisDump() {
   const isoDate = ts => { const d = new Date(ts); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   const clean = s => (s == null ? '' : String(s).replace(/[\t\r\n]+/g, ' ').trim());
 
-  const cols = ['date', 'time', 'type', 'value', 'kcal', 'cal_src', 'conf', 'effort', 'text'];
+  const cols = ['date', 'time', 'type', 'value', 'kcal', 'cal_src', 'conf', 'effort', 'text', 'ai_title', 'ai_kcal', 'ai_reasoning'];
   const lines = [cols.join('\t')];
   for (const e of all) {
     lines.push([
       isoDate(e.timestamp), clean(e.timeCategory), clean(e.type),
       e.value ?? '', e.calories ?? '', clean(e.calorieSource),
       clean(e.calorieConfidence), clean(e.effort), clean(e.text),
+      clean(e.aiSuggestedTitle), e.aiSuggestedCalories ?? '', clean(e.aiReasoning),
     ].join('\t'));
+  }
+
+  // DailyTargets: mirror the sheet-backfill path — one row per distinct date that
+  // has a non-day_context entry, computed via computeMaintenanceTarget.
+  const dateSet = new Set();
+  for (const e of all) {
+    if (e.type === 'day_context') continue;
+    dateSet.add(isoDate(e.timestamp));
+  }
+  const targetCols = ['date', 'target_kcal', 'weight_avg_kg', 'window_days'];
+  const targetLines = [targetCols.join('\t')];
+  for (const iso of [...dateSet].sort()) {
+    const info = await computeMaintenanceTarget(new Date(iso + 'T12:00:00'));
+    if (!info) continue;
+    targetLines.push([iso, info.targetKcal, Math.round(info.weightAvg * 100) / 100, WEIGHT_AVG_WINDOW_DAYS].join('\t'));
   }
 
   const range = all.length ? `${isoDate(all[0].timestamp)} .. ${isoDate(all[all.length - 1].timestamp)}` : '(none)';
@@ -894,12 +912,14 @@ async function buildAnalysisDump() {
     `# generated: ${new Date().toISOString()}`,
     `# profile: ${localStorage.getItem('fw_cal_sex') || '?'}, age ${localStorage.getItem('fw_cal_age') || '?'}, height ${localStorage.getItem('fw_cal_height') || '?'}cm`,
     `# activity_multiplier (current): ${getActivityMultiplier()}`,
+    `# diet_context: ${clean(localStorage.getItem('fw_gemini_context')) || '(none)'}`,
+    `# fitness_context: ${clean(localStorage.getItem('fw_gemini_fitness_context')) || '(none)'}`,
     `# entries: ${all.length} rows, ${range}`,
     `# format: TSV; maintenance target = BMR(Mifflin) x multiplier from 7-day trailing weight, logged activity adds on top`,
     '',
   ].join('\n');
 
-  return preamble + lines.join('\n');
+  return preamble + lines.join('\n') + '\n\n=== DailyTargets ===\n' + targetLines.join('\n');
 }
 
 function downloadTextFile(text, ext) {
