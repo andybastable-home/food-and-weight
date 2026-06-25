@@ -635,7 +635,14 @@ async function geminiGenerate(apiKey, model, parts) {
     body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: 'application/json' } }),
   });
   if (!res.ok) {
-    if (res.status >= 500) throw new Error('Gemini is busy right now — please try again in a moment.');
+    if (res.status >= 500) {
+      // 503 ServiceUnavailable = the model is overloaded on Google's side; it can
+      // stay down for a sustained stretch (retries don't help). Flag it so the caller
+      // can offer an explicit fall back to a calmer model.
+      const e = new Error('Gemini is busy right now — please try again in a moment.');
+      e.modelBusy = true;
+      throw e;
+    }
     if (res.status === 429 || res.status === 403) throw new Error('AI quota reached — please try again later.');
     throw new Error('Request failed — check your API key or connection.');
   }
@@ -649,7 +656,7 @@ async function geminiGenerate(apiKey, model, parts) {
   return { calories, title, confidence, reasoning };
 }
 
-async function requestGeminiEstimation(inputText, photoBase64) {
+async function requestGeminiEstimation(inputText, photoBase64, modelOverride) {
   const apiKey = (localStorage.getItem('fw_gemini_key') || '').trim();
   const contextText = (localStorage.getItem('fw_gemini_context') || '').trim();
 
@@ -660,7 +667,7 @@ async function requestGeminiEstimation(inputText, photoBase64) {
   const parts = [{ text: prompt }];
   if (photoBase64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: photoBase64 } });
 
-  const model = photoBase64 ? 'gemini-3.5-flash' : 'gemini-2.5-flash';
+  const model = modelOverride || (photoBase64 ? 'gemini-3.5-flash' : 'gemini-2.5-flash');
   return geminiGenerate(apiKey, model, parts);
 }
 
@@ -1360,7 +1367,10 @@ function renderEntryForm() {
       removeBtn.className = 'photo-preview-remove';
       removeBtn.textContent = '×';
       removeBtn.setAttribute('aria-label', 'Remove photo');
-      photoPreview.append(thumb, removeBtn);
+      const photoSaveStatus = document.createElement('span');
+      photoSaveStatus.className = 'photo-save-status';
+      photoSaveStatus.style.cssText = 'display:block;font-size:0.75rem;opacity:0.75;margin-top:2px;';
+      photoPreview.append(thumb, removeBtn, photoSaveStatus);
 
       cameraBtn.addEventListener('click', () => fileInput.click());
       fileInput.addEventListener('change', async () => {
@@ -1370,6 +1380,20 @@ function renderEntryForm() {
           pendingPhotoBase64 = await fileToResizedJpegBase64(file);
           thumb.src = `data:image/jpeg;base64,${pendingPhotoBase64}`;
           photoPreview.classList.remove('hidden');
+          // Best-effort copy to Google Photos so the original survives an AI outage and
+          // can be reused in an LLM chat for a manual estimate. Fire-and-forget; the
+          // snapshot guard ignores a stale result if the photo is swapped/removed first.
+          photoSaveStatus.textContent = '☁️ Saving to Photos…';
+          const snapshot = pendingPhotoBase64;
+          uploadPhotoToGooglePhotos(snapshot, `Food log ${new Date().toLocaleString()}`)
+            .then(() => { if (pendingPhotoBase64 === snapshot) photoSaveStatus.textContent = '☁️ Saved to Photos'; })
+            .catch((err) => {
+              if (pendingPhotoBase64 !== snapshot) return;
+              const needsAuth = /\((401|403)\)/.test(err.message);
+              photoSaveStatus.textContent = needsAuth
+                ? '⚠️ Not saved — reconnect in Settings to grant Photos'
+                : '⚠️ Not saved to Photos';
+            });
         } catch (err) {
           aiStatusLog.className = 'ai-status-log confidence-error';
           aiStatusLog.textContent = `Couldn't use that photo: ${err.message}`;
@@ -1379,6 +1403,7 @@ function renderEntryForm() {
         pendingPhotoBase64 = null;
         fileInput.value = '';
         photoPreview.classList.add('hidden');
+        photoSaveStatus.textContent = '';
       });
 
       caloriesWrap.appendChild(cameraBtn);
@@ -1390,18 +1415,14 @@ function renderEntryForm() {
     aiBtn.className = 'ai-button';
     aiBtn.textContent = '✨';
     aiBtn.setAttribute('aria-label', 'Estimate calories with AI');
-    aiBtn.addEventListener('click', async () => {
+    // Extracted so the 503 fall-back button can re-run the same flow with a forced
+    // model. modelOverride only applies to food (workout always uses 2.5-flash).
+    async function runEstimate(modelOverride) {
       const text = input.value.trim();
-      const blocked = currentTab === 'food' ? (!text && !pendingPhotoBase64) : !text;
-      if (blocked) {
-        aiStatusLog.className = 'ai-status-log confidence-error';
-        aiStatusLog.textContent = 'Enter a description first.';
-        return;
-      }
       aiBtn.disabled = true;
       aiBtn.textContent = '⏳';
       aiStatusLog.className = 'ai-status-log';
-      aiStatusLog.textContent = 'Estimating…';
+      aiStatusLog.textContent = modelOverride ? 'Estimating with Gemini 2.5…' : 'Estimating…';
       try {
         let result;
         if (currentTab === 'workout') {
@@ -1409,7 +1430,7 @@ function renderEntryForm() {
           const effort = effortSelected ? effortSelected.value : 'low';
           result = await requestWorkoutEstimation(text, effort);
         } else {
-          result = await requestGeminiEstimation(text, pendingPhotoBase64);
+          result = await requestGeminiEstimation(text, pendingPhotoBase64, modelOverride);
         }
         // Stash lineage on the form so submit can pick it up. The user's
         // pre-AI text is captured before we overwrite the input.
@@ -1429,14 +1450,36 @@ function renderEntryForm() {
         const cls = conf === 'Excellent' ? 'confidence-excellent'
           : conf === 'Moderate' ? 'confidence-moderate' : 'confidence-low';
         aiStatusLog.className = `ai-status-log ${cls}`;
-        aiStatusLog.textContent = `✨ Confidence: ${conf} — ${result.reasoning || ''}`;
+        aiStatusLog.textContent = `✨ Confidence: ${conf}${modelOverride ? ' (via 2.5)' : ''} — ${result.reasoning || ''}`;
       } catch (err) {
         aiStatusLog.className = 'ai-status-log confidence-error';
         aiStatusLog.textContent = err.message.includes('No API key') ? 'Set your Gemini key in Settings first.' : err.message;
+        // A photo estimate uses 3.5-flash, which can be overloaded for a sustained
+        // stretch. Offer an explicit one-tap fall back to 2.5-flash — no silent switch.
+        if (err.modelBusy && currentTab === 'food' && pendingPhotoBase64 && !modelOverride) {
+          aiStatusLog.append(' ');
+          const tryBtn = document.createElement('button');
+          tryBtn.type = 'button';
+          tryBtn.className = 'match-chip';
+          tryBtn.textContent = 'Try with Gemini 2.5';
+          tryBtn.addEventListener('click', () => runEstimate('gemini-2.5-flash'));
+          aiStatusLog.appendChild(tryBtn);
+        }
       } finally {
         aiBtn.disabled = false;
         aiBtn.textContent = '✨';
       }
+    }
+
+    aiBtn.addEventListener('click', () => {
+      const text = input.value.trim();
+      const blocked = currentTab === 'food' ? (!text && !pendingPhotoBase64) : !text;
+      if (blocked) {
+        aiStatusLog.className = 'ai-status-log confidence-error';
+        aiStatusLog.textContent = 'Enter a description first.';
+        return;
+      }
+      runEstimate();
     });
     caloriesWrap.appendChild(aiBtn);
 

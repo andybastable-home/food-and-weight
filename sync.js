@@ -1,6 +1,11 @@
 // Google Sheets OAuth + sync
 const CLIENT_ID = '58841586776-lbkpi48lsk19rb3e2d8icfcvammotacs.apps.googleusercontent.com';
-const SCOPE = 'https://www.googleapis.com/auth/drive.file openid email';
+// drive.file = the Sheet; photoslibrary.appendonly = upload-only access so food
+// photos are saved to Google Photos as a safety net (reusable in an LLM chat if the
+// AI estimator is down). The photoslibrary scope is already verified on the shared
+// Google Cloud project (via the Gratitude app) — adding it here only needs a one-time
+// reconnect/consent on this client to mint a token carrying the new scope.
+const SCOPE = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/photoslibrary.appendonly openid email';
 const SHEET_ID_KEY = 'fw.spike.sheetId';
 const SHEET_GID_KEY = 'fw.spike.sheetGid';
 const EMAIL_KEY = 'fw.spike.email';
@@ -185,6 +190,51 @@ async function captureEmailIfNeeded() {
   } catch (err) {
     console.warn('[sync] Email capture failed:', err.message);
   }
+}
+
+// Best-effort: save a captured food photo to the user's Google Photos library so it
+// survives an AI outage (and the original is recoverable to paste into an LLM chat for
+// a manual estimate). Two-step Library API flow: upload raw bytes -> upload token ->
+// mediaItems:batchCreate. Throws on failure so the caller can surface a quiet warning;
+// a 401/403 here almost always means the token predates the photoslibrary scope and a
+// reconnect in Settings is needed. base64Jpeg is the bare base64 (no data: prefix).
+async function uploadPhotoToGooglePhotos(base64Jpeg, description) {
+  await ensureFreshToken();
+
+  const binary = atob(base64Jpeg);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+
+  const uploadRes = await fetch('https://photoslibrary.googleapis.com/v1/uploads', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/octet-stream',
+      'X-Goog-Upload-Content-Type': 'image/jpeg',
+      'X-Goog-Upload-Protocol': 'raw',
+    },
+    body: bytes,
+  });
+  if (!uploadRes.ok) throw new Error(`Photos upload failed (${uploadRes.status})`);
+  const uploadToken = await uploadRes.text();
+
+  const createRes = await fetch('https://photoslibrary.googleapis.com/v1/mediaItems:batchCreate', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      newMediaItems: [{
+        description: description || 'Food & Weight log photo',
+        simpleMediaItem: { fileName: `food-${Date.now()}.jpg`, uploadToken },
+      }],
+    }),
+  });
+  if (!createRes.ok) throw new Error(`Photos create failed (${createRes.status})`);
+  const data = await createRes.json();
+  const status = data.newMediaItemResults?.[0]?.status;
+  if (status && status.code && status.code !== 0) {
+    throw new Error(`Photos rejected: ${status.message || status.code}`);
+  }
+  return data.newMediaItemResults?.[0]?.mediaItem?.id || null;
 }
 
 async function ensureFreshToken() {

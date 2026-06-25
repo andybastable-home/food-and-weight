@@ -1,7 +1,12 @@
 # Status
 
 ## Current state
-**v1.4.0 shipped.** No work in flight. Latest: **pending (planned-ahead) entries** — picking a future-on-today time-category pill makes a food/activity entry a tentative plan (button reads "Plan"); it stays local, never syncs, and is excluded from all real totals/history/frequents until **Confirm** promotes it to a real entry (via the prefilled form). Ring shows a faded arc for planned food; "calories to play with" nets planned food/activity. Bundled in: retuned category boundaries (Breakfast 04–09, Morning 09–12, Dinner 17–19, Evening 19–04).
+**v1.7.0 shipped.** Gemini 503 resilience + photo safety net:
+- **Photo → Google Photos.** Capturing a food photo now best-effort uploads it to Google Photos (new `photoslibrary.appendonly` scope on the shared project) so the original survives an AI outage and can be reused in an LLM chat. Status shown under the thumbnail. **Andy must reconnect once in Settings** to mint a token carrying the new scope (a 401/403 status message prompts this).
+- **503 fall-back.** Photo estimates hit `gemini-3.5-flash`, which can be overloaded for sustained stretches (80+ 503s on 2026-06-24). On a 5xx the estimator now offers an explicit one-tap **"Try with Gemini 2.5"** (no silent model switch); the result is tagged "(via 2.5)".
+- **Watch on next phone test:** confirm the Photos upload actually works over CORS from the installed PWA — if the upload/batchCreate endpoints reject the browser request, we need a fallback (Web Share / download).
+
+**v1.4.0.** Latest: **pending (planned-ahead) entries** — picking a future-on-today time-category pill makes a food/activity entry a tentative plan (button reads "Plan"); it stays local, never syncs, and is excluded from all real totals/history/frequents until **Confirm** promotes it to a real entry (via the prefilled form). Ring shows a faded arc for planned food; "calories to play with" nets planned food/activity. Bundled in: retuned category boundaries (Breakfast 04–09, Morning 09–12, Dinner 17–19, Evening 19–04).
 
 1.x covers the full feature set: food/activity/measurements logging, local Dexie store, one-phone↔one-sheet Google Sheets sync (schema v5), AI calorie/effort estimation (Gemini) with stored reasoning, local fuzzy repeat-food chip, rolling-average maintenance target, Progress charts (weight + trend, calories vs target, net balance), day-type header differentiation, swipe-to-change-day, and the deficit/surplus calorie tile.
 
