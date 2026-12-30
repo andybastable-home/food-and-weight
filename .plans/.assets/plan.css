@@ -1,0 +1,366 @@
+/* Shared look for every plan's DESIGN.html and STATUS.html.
+   Plans link to this file rather than inlining it, so the documents stay
+   cheap for agents to read and every plan restyles together.
+   The palette is deliberately neutral: this skin serves any project. */
+
+@import url("https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400..800;1,400..800&family=Alegreya+Sans:wght@400;500;700&display=swap");
+
+:root {
+  color-scheme: light dark;
+
+  /* The masthead is the same in light and dark. */
+  --masthead: #26313b;
+  --on-masthead: #f4f6f8;
+  --on-masthead-soft: #c5cfd8;
+  --accent: #f0b43c;
+
+  --paper: #f5f5f3;
+  --paper-sunk: #e7e7e3;
+  --ink: #1f2328;
+  --ink-soft: #5b6470;
+  --rule: #d3d6da;
+  --link: #2f5d8a;
+  --moss: #4c6a30;
+  --ember: #b1362a;
+  --gold: #99660c;
+  --code-bg: #1b232b;
+  --code-ink: #eef1f4;
+
+  --serif: "Alegreya", "Palatino Linotype", Palatino, Georgia, serif;
+  --sans: "Alegreya Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #171b20;
+    --paper-sunk: #222830;
+    --ink: #e8eaed;
+    --ink-soft: #a6aeb8;
+    --rule: #3a424c;
+    --link: #9cc4e8;
+    --moss: #a9c97f;
+    --ember: #f58a74;
+    --gold: #f0b43c;
+    --code-bg: #0f1317;
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { scroll-behavior: smooth; scroll-padding-top: 1.5rem; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: clamp(1.125rem, 1.05rem + 0.3vw, 1.28rem);
+  line-height: 1.6;
+  font-variant-numeric: oldstyle-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: var(--link); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 1px; }
+
+/* ---- Masthead ---- */
+
+.masthead {
+  position: relative;
+  overflow: hidden;
+  color: var(--on-masthead);
+  background: var(--masthead);
+  padding: 1.25rem clamp(1.25rem, 5vw, 4.5rem) clamp(2.5rem, 5vw, 3.5rem);
+}
+
+.masthead > * { position: relative; z-index: 1; }
+
+.docs {
+  display: flex;
+  gap: 1.25rem;
+  font-family: var(--sans);
+  font-size: 1rem;
+  margin-bottom: clamp(2rem, 6vw, 4rem);
+}
+.docs a { color: var(--on-masthead-soft); text-decoration: none; padding-block: 0.15rem; }
+.docs a:hover { color: var(--on-masthead); }
+.docs a[aria-current="page"] { color: var(--on-masthead); border-bottom: 2px solid var(--accent); }
+
+.masthead h1 {
+  font-size: clamp(2.5rem, 1.6rem + 4vw, 4.75rem);
+  line-height: 1.02;
+  font-weight: 800;
+  letter-spacing: -0.012em;
+  margin: 0 0 0.8rem;
+  max-width: 19ch;
+  text-wrap: balance;
+}
+
+.masthead .lede {
+  font-size: clamp(1.2rem, 1.1rem + 0.5vw, 1.5rem);
+  line-height: 1.4;
+  max-width: 34em;
+  margin: 0;
+  text-shadow: 0 1px 0 rgb(0 0 0 / 0.3);
+}
+
+/* The status page's track. Stops step down the masthead; plan.js draws the
+   line between them and marks the first phase that isn't done. */
+
+.track {
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.25rem;
+  margin: 6.5rem 0 0;
+  padding: 0;
+  min-height: 13rem;
+  position: relative;
+}
+.track-line { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.track-line path { fill: none; stroke: var(--on-masthead-soft); stroke-width: 2; stroke-dasharray: 4 7; }
+.track-line path.done { stroke: var(--accent); stroke-width: 4; stroke-dasharray: none; }
+
+.track li {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  font-family: var(--sans);
+  font-size: 0.98rem;
+  line-height: 1.2;
+  /* Each stop sits lower than the last, so the track reads as a sequence of steps. */
+  padding-top: calc((var(--i, 0) / max(var(--n, 1) - 1, 1)) * 8rem);
+}
+.track li a { color: inherit; text-decoration: none; display: block; padding-inline: 0.15rem; }
+.track li a:hover { text-decoration: underline; }
+
+.waypoint {
+  display: block;
+  width: 2.1rem;
+  height: 2.1rem;
+  margin: 0 auto 0.4rem;
+  font-family: var(--sans); font-variant-numeric: lining-nums;
+  font-weight: 700;
+  font-size: 1.05rem;
+  line-height: 1.95rem;
+  text-align: center;
+  background: var(--masthead);
+  color: var(--on-masthead-soft);
+  border: 2px dashed var(--on-masthead-soft);
+}
+.track [data-state="done"] .waypoint { background: var(--accent); color: var(--masthead); border: 2px solid var(--masthead); }
+.track [data-state="review"] .waypoint,
+.track [data-state="active"] .waypoint { background: var(--on-masthead); color: var(--masthead); border: 2px solid var(--accent); }
+.track li.current .waypoint { box-shadow: 0 0 0 4px var(--masthead), 0 0 0 7px var(--accent); }
+
+.track .label { text-shadow: 0 1px 2px rgb(0 0 0 / 0.5); max-width: 11em; display: block; }
+
+/* ---- Page layout ---- */
+
+.page {
+  display: grid;
+  grid-template-columns: minmax(9rem, 14rem) minmax(0, 38em);
+  gap: clamp(1.5rem, 5vw, 5rem);
+  padding: clamp(2rem, 5vw, 4rem) clamp(1.25rem, 5vw, 4.5rem) 6rem;
+  max-width: 76rem;
+}
+
+.rail { font-family: var(--sans); font-size: 1rem; line-height: 1.3; }
+.rail-inner { position: sticky; top: 1.5rem; }
+.rail ol { list-style: none; margin: 0; padding: 0; }
+.rail li { margin-bottom: 0.55rem; }
+.rail li.sub { margin-left: 0.9rem; font-size: 0.95rem; }
+.rail a { color: var(--ink-soft); text-decoration: none; }
+.rail a:hover, .rail a.here { color: var(--ink); }
+.rail a.here { font-weight: 700; }
+
+main { min-width: 0; }
+main > :first-child, main > section:first-child > :first-child { margin-top: 0; }
+
+h2 {
+  font-size: clamp(1.8rem, 1.5rem + 1vw, 2.5rem);
+  line-height: 1.12;
+  font-weight: 800;
+  margin: 3.5rem 0 1rem;
+  text-wrap: balance;
+}
+h3 { font-size: 1.32em; line-height: 1.2; font-weight: 700; margin: 2.2rem 0 0.5rem; }
+h4 { font-family: var(--sans); font-size: 1em; font-weight: 700; margin: 1.5rem 0 0.25rem; }
+p, ul, ol, table, figure, pre { margin-block: 0 1rem; }
+li { margin-bottom: 0.35rem; }
+ul, ol { padding-left: 1.3em; }
+strong { font-weight: 700; }
+
+code {
+  font-family: var(--mono);
+  font-size: 0.82em;
+  font-variant-numeric: normal;
+  background: var(--paper-sunk);
+  padding: 0.08em 0.3em;
+  border-radius: 2px;
+  overflow-wrap: anywhere;
+}
+pre {
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  line-height: 1.55;
+  background: var(--code-bg);
+  color: var(--code-ink);
+  padding: 1rem 1.15rem;
+  overflow-x: auto;
+  border-radius: 3px;
+}
+pre code { background: none; padding: 0; font-size: inherit; color: inherit; overflow-wrap: normal; }
+
+table { border-collapse: collapse; width: 100%; font-family: var(--sans); font-size: 0.95em; line-height: 1.35; }
+th, td { text-align: left; vertical-align: top; padding: 0.5rem 0.9rem 0.5rem 0; border-bottom: 1px solid var(--rule); }
+th { font-weight: 700; border-bottom-width: 2px; }
+
+figure { margin-inline: 0; }
+figure svg, figure img { max-width: 100%; height: auto; display: block; }
+figcaption { font-family: var(--sans); font-size: 0.92em; color: var(--ink-soft); margin-top: 0.5rem; }
+
+/* ---- Rules and traps: hanging identifiers so other documents can cite them ---- */
+
+.rules, .traps { list-style: none; padding: 0; }
+.rules > li, .traps > li {
+  position: relative;
+  padding-left: 3.1rem;
+  margin-bottom: 1rem;
+}
+.tag {
+  position: absolute;
+  left: 0;
+  top: 0.08em;
+  font-family: var(--sans); font-variant-numeric: lining-nums;
+  font-weight: 700;
+  font-size: 1.02rem;
+  color: var(--link);
+}
+.rules > li[data-open] .tag { color: var(--ink-soft); }
+.rules > li[data-open] > .status-word { font-family: var(--sans); font-weight: 700; color: var(--gold); }
+.traps .tag { color: var(--ember); }
+
+/* ---- Phases in the design ---- */
+
+.phase { position: relative; padding-top: 1.25rem; margin-top: 2.75rem; border-top: 2px solid var(--rule); }
+.phase h3 { margin-top: 0; font-size: 1.6em; }
+.phase .numeral {
+  font-family: var(--sans); font-variant-numeric: lining-nums;
+  font-weight: 700;
+  color: var(--link);
+  margin-right: 0.35em;
+}
+@media (prefers-color-scheme: dark) { .phase .numeral { color: var(--accent); } }
+
+.phase-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.35rem 1.1rem; margin: 0.9rem 0 0; }
+.phase-facts dt { font-family: var(--sans); font-weight: 700; font-size: 0.95em; padding-top: 0.08em; }
+.phase-facts dd { margin: 0; }
+.phase-facts ul { margin-bottom: 0; }
+
+.model {
+  font-family: var(--sans);
+  font-weight: 700;
+  font-size: 0.95em;
+  padding: 0.04em 0.5em;
+  border-radius: 2px;
+  white-space: nowrap;
+}
+.model.haiku  { background: #dbe7c8; color: #33471e; }
+.model.sonnet { background: #f8dfae; color: #5f3f06; }
+.model.opus   { background: #f4c6cd; color: #6f1f33; }
+
+/* ---- Status page ---- */
+
+.next { margin-bottom: 3rem; }
+.next-steps { font-family: var(--sans); font-size: 1em; }
+
+.prompt { position: relative; margin-top: 1rem; }
+.prompt pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 1.15rem 1.25rem 1.25rem;
+  margin: 0;
+  font-size: 0.86rem;
+  min-height: 3.5rem;
+}
+.copy {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.55rem;
+  font-family: var(--sans);
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--masthead);
+  background: var(--accent);
+  border: 0;
+  border-radius: 2px;
+  padding: 0.25rem 0.7rem;
+  cursor: pointer;
+}
+.copy:hover { background: var(--on-masthead); }
+
+.prompt-pending {
+  background: var(--paper-sunk);
+  padding: 1rem 1.25rem;
+  border-radius: 3px;
+  margin-top: 1rem;
+}
+.prompt-pending > :last-child { margin-bottom: 0; }
+
+.ledger { list-style: none; padding: 0; margin: 0; }
+.ledger > li {
+  display: grid;
+  grid-template-columns: 2.4rem minmax(0, 1fr) auto;
+  gap: 0 0.75rem;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--rule);
+  margin: 0;
+}
+.ledger .n { font-family: var(--sans); font-variant-numeric: lining-nums; font-weight: 700; color: var(--ink-soft); }
+.ledger .title { font-weight: 700; }
+.ledger .note { grid-column: 2 / -1; font-size: 0.93em; color: var(--ink-soft); line-height: 1.4; margin-top: 0.15rem; }
+.ledger .state { font-family: var(--sans); font-size: 0.95em; font-weight: 700; white-space: nowrap; }
+.ledger [data-state="done"] .state { color: var(--moss); }
+.ledger [data-state="review"] .state, .ledger [data-state="active"] .state { color: var(--gold); }
+.ledger [data-state="pending"] .state { color: var(--ink-soft); font-weight: 500; }
+.ledger [data-state="pending"] .title { font-weight: 500; }
+
+.stamp { font-family: var(--sans); font-size: 0.95em; color: var(--ink-soft); }
+
+/* ---- Small screens and print ---- */
+
+@media (max-width: 52rem) {
+  .page { grid-template-columns: minmax(0, 1fr); }
+  .rail-inner { position: static; }
+  .rail { border-bottom: 1px solid var(--rule); padding-bottom: 1rem; }
+  .rail ol { columns: 2; }
+  .rail li.sub { display: none; }
+}
+
+@media (max-width: 40rem) {
+  .track { flex-direction: column; min-height: 0; gap: 0.65rem; margin-top: 2rem; }
+  .track-line { display: none; }
+  .track li { flex-direction: row; align-items: center; gap: 0.6rem; padding-top: 0; text-align: left; }
+  .track li a { display: flex; align-items: center; gap: 0.6rem; }
+  .waypoint { margin: 0; flex: none; }
+  .track .label { max-width: none; }
+  .phase-facts { grid-template-columns: minmax(0, 1fr); }
+  .phase-facts dd { margin-bottom: 0.5rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
+
+@media print {
+  .rail, .copy, .docs { display: none; }
+  .page { display: block; }
+  .masthead { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}

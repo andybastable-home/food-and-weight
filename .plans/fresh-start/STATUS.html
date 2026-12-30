@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fresh start: status</title>
+<link rel="stylesheet" href="../.assets/plan.css">
+<script defer src="../.assets/plan.js"></script>
+</head>
+<body class="status">
+
+<header class="masthead">
+  <nav class="docs" aria-label="Plan documents">
+    <a href="DESIGN.html">Design</a>
+    <a href="STATUS.html" aria-current="page">Status</a>
+    <a href="history.md">History</a>
+    <a href="learnings.md">Learnings</a>
+  </nav>
+  <h1>Fresh start</h1>
+  <p class="lede">The design is approved. Nothing in the app has changed yet; phase 1 starts once the plan PR has merged.</p>
+
+  <ol class="track" aria-label="Phases">
+    <li data-state="pending"><a href="#p1"><span class="waypoint">1</span><span class="label">Special meals</span></a></li>
+    <li data-state="pending"><a href="#p2"><span class="waypoint">2</span><span class="label">Reliable Gemini</span></a></li>
+    <li data-state="pending"><a href="#p3"><span class="waypoint">3</span><span class="label">Snap and eat</span></a></li>
+    <li data-state="pending"><a href="#p4"><span class="waypoint">4</span><span class="label">Coming back</span></a></li>
+  </ol>
+</header>
+
+<div class="page">
+  <nav class="rail" aria-label="Contents"></nav>
+  <main>
+
+    <section class="next">
+      <h2 id="next">Next: phase 1, special meals</h2>
+      <p>This starts once the plan PR has merged.</p>
+      <ol class="next-steps">
+        <li>Start a new session and switch model with <code>/model sonnet</code>.</li>
+        <li>Paste this prompt.</li>
+      </ol>
+
+      <div class="prompt"><pre>/ab-skills:multiphase-plan fresh-start phase 1
+
+Add a Special meal entry that logs in two taps and never involves calories, then make every average, chart and verdict treat that day as neutral: balance zero, counted as logged.
+
+Where the last phase left things: no code has changed since v1.7.0. Everything here is in app.js: handleAdd, buildEntryRow, renderEntryForm, refreshList, computeRollingDeficit, renderCalorieTotal, loadProgressRange, weeklyNetDeficitStats, computeWeeklyOutlook, and the calorie and net-balance charts. Release this as v1.8.0.
+
+Watch out for: R3, one shared function decides whether a day is neutral, and phase 3 will reuse it for photo meals. T1, days with no food calories get skipped, and a special-only day must count as zero. T2, a week near zero turns amber, which is wrong here. T3, the marker is lost when there are no calories, and the row offers an estimate. T4, weekly bars must add zero, without the target or a missing-day mark. T7, test on localhost with the Sheet disconnected.
+
+R5 and R10, plain factual wording and existing styles only.
+
+Start with: have loadProgressRange mark each day as neutral or not, then follow every reader of its day records before touching the form.</pre></div>
+    </section>
+
+    <h2 id="phases">Phases</h2>
+    <ol class="ledger">
+      <li id="p1" data-state="pending">
+        <span class="n">1</span>
+        <span class="title"><a href="DESIGN.html#phase-1">Special meals</a></span>
+        <span class="state">Not started</span>
+        <span class="note">Sonnet.</span>
+      </li>
+      <li id="p2" data-state="pending">
+        <span class="n">2</span>
+        <span class="title"><a href="DESIGN.html#phase-2">A Gemini call that can't hang</a></span>
+        <span class="state">Not started</span>
+        <span class="note">Sonnet. Needs a few meal photos from Andy.</span>
+      </li>
+      <li id="p3" data-state="pending">
+        <span class="n">3</span>
+        <span class="title"><a href="DESIGN.html#phase-3">Snap and eat</a></span>
+        <span class="state">Not started</span>
+        <span class="note">Sonnet.</span>
+      </li>
+      <li id="p4" data-state="pending">
+        <span class="n">4</span>
+        <span class="title"><a href="DESIGN.html#phase-4">Easy to come back to</a></span>
+        <span class="state">Not started</span>
+        <span class="note">Sonnet.</span>
+      </li>
+    </ol>
+
+    <h2 id="waiting">Waiting on Andy</h2>
+    <ul>
+      <li>Merge the plan PR.</li>
+    </ul>
+
+    <p class="stamp">Last updated 2026-12-30.</p>
+
+  </main>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,12 @@
+# History: Fresh start
+
+## 2026-12-30 11:48, plan created
+- Wrote DESIGN.html, STATUS.html and concepts.html (three candidate looks).
+- Drafted the phase 1 prompt. Nothing in the app has changed yet.
+
+## 2026-12-30 11:51, design change
+- Special days now count as neutral (balance zero) in the averages. The first draft left them out. Updated R3, T1, T2, T4, phase 1 and its prompt.
+
+## 2026-12-30 11:56, design change
+- Dropped the new look phase and removed concepts.html. The plan now has four phases; the old phase 5 is phase 4.
+- Replaced the special-day wording with a plain statement.
