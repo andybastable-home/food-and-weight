@@ -14,3 +14,7 @@
 ## 2026-12-30 11:58, plan approved
 PR: 
 - Andy approved the four-phase plan.
+
+## 2026-12-30 11:58, plan PR opened
+PR: https://github.com/andybastable-home/food-and-weight/pull/1
+- Fills in the link left blank in the previous entry.

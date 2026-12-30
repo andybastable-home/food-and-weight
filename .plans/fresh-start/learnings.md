@@ -19,3 +19,6 @@ Andy decided that a special day has a balance of zero and is included in the ave
 
 ## 2026-12-30 11:56, planning
 Andy didn't take to any of the three look concepts (Enamel, Allotment, Late supper), so the current look stays. Special-day text should state what happened, without lines like "Enjoy yourself".
+
+## 2026-12-30 11:58, planning
+Opening PRs here needs gh to be on the andybastable-home account. With andybastable active it fails with "must be a collaborator". Switch with gh auth switch, then switch back.
