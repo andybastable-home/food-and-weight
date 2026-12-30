@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fresh start: design</title>
+<link rel="stylesheet" href="../.assets/plan.css">
+<script defer src="../.assets/plan.js"></script>
+</head>
+<body class="design">
+
+<header class="masthead">
+  <nav class="docs" aria-label="Plan documents">
+    <a href="DESIGN.html" aria-current="page">Design</a>
+    <a href="STATUS.html">Status</a>
+    <a href="history.md">History</a>
+    <a href="learnings.md">Learnings</a>
+  </nav>
+  <h1>Fresh start</h1>
+  <p class="lede">A food log you can keep up through birthdays, dinners out and slow AI days.</p>
+</header>
+
+<div class="page">
+  <nav class="rail" aria-label="Contents"></nav>
+  <main>
+
+    <h2 id="why">Logging should survive real life</h2>
+    <p>The app is good on ordinary days. It has no answer for a special meal, so the choices are to do sums at the table, leave a hole, or skip the day. It also makes you wait for Gemini while the food goes cold. Both problems come from the same assumption: that a meal isn't logged until it has a number.</p>
+    <p>This plan drops that assumption. A meal can be logged straight away, and its number can arrive later or never.</p>
+
+    <h2 id="special">Special meals: logged, and the day comes out even</h2>
+    <p>A <strong>Special meal</strong> button sits beside the normal logging button. Tap it and you're done. The time of day fills itself in, and a name such as "Anniversary dinner" is optional. No calories are asked for, then or later. If you know at lunchtime that dinner is special, mark it early and the evening is settled.</p>
+    <p>A special meal is a full log. The day keeps its place in your record, and everything else you ate that day can still be logged as usual. The tile stops showing calories left and says "Special meal logged. Today counts as even." The wording states what happened and stops there. It doesn't cheer, tell you to enjoy yourself, or hint at making up for it tomorrow.</p>
+
+    <h3 id="special-maths">What happens to the numbers</h3>
+    <p>A day with a special meal has a balance of exactly zero, whatever else was logged that day, food or activity. It then goes into the averages like any other day. Three days at 400 under and one special day average out at 300 under.</p>
+    <table>
+      <tr><th>Where</th><th>What a special day does</th></tr>
+      <tr><td>7-day average</td><td>Counts as a day at zero.</td></tr>
+      <tr><td>This Week tile</td><td>Counts as a day at zero in the calorie forecast. The weight trend still has its usual say.</td></tr>
+      <tr><td>Net balance chart</td><td>A small marker sitting on the zero line.</td></tr>
+      <tr><td>Calories chart</td><td>A small marker in place of a bar, because the day has no calorie total.</td></tr>
+      <tr><td>Weekly deficit bars</td><td>Adds zero, and isn't treated as a missing day.</td></tr>
+      <tr><td>Days logged</td><td>Counts in full.</td></tr>
+    </table>
+    <p>This is Andy's decision, and it is knowingly generous: many special meals really land over maintenance. The aim is to keep one dinner from becoming a reason to stop, and that is worth more than an exact figure. The weight trend is unaffected, so if special days start to add up, the scale will still show it.</p>
+
+    <h2 id="snap">Photos: snap, put the phone away, eat</h2>
+    <p>Three things are wrong with photo estimates today:</p>
+    <ul>
+      <li>The Gemini request has no time limit, so a stalled call just sits there.</li>
+      <li>Google has retired or redirected both models the app asks for. "Try with Gemini 2.5" now reaches 3.5 Flash-Lite.</li>
+      <li>You have to stand and wait for the answer before you can save.</li>
+    </ul>
+    <p>The first two are repairs. The third is the real fix: saving stops depending on Gemini at all.</p>
+
+    <figure>
+      <svg viewBox="0 0 720 210" role="img" aria-label="Taking a photo saves the meal at once. The estimate runs later and fills in the number." font-family="sans-serif" font-size="15" fill="currentColor">
+        <g fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="4" y="24" width="150" height="62" rx="8"/>
+          <rect x="204" y="24" width="170" height="62" rx="8"/>
+          <rect x="424" y="24" width="150" height="62" rx="8"/>
+          <path d="M154 55H198M374 55H418"/>
+          <path d="M289 86V140" stroke-dasharray="5 6"/>
+          <rect x="204" y="142" width="170" height="62" rx="8" stroke-dasharray="5 6"/>
+          <path d="M374 173H418" stroke-dasharray="5 6"/>
+          <rect x="424" y="142" width="230" height="62" rx="8" stroke-dasharray="5 6"/>
+        </g>
+        <path d="M204 55l-9-5v10zM424 55l-9-5v10zM289 142l-5-9h10zM424 173l-9-5v10z"/>
+        <g text-anchor="middle">
+          <text x="79" y="60">Take photo</text>
+          <text x="289" y="51">Meal saved</text>
+          <text x="289" y="71" font-size="13">"working it out"</text>
+          <text x="499" y="60">Eat</text>
+          <text x="289" y="169">Gemini tries,</text>
+          <text x="289" y="189">now or next open</text>
+          <text x="539" y="169">Number appears.</text>
+          <text x="539" y="189">Change it if you like.</text>
+        </g>
+        <text x="4" y="14" font-size="13">At the table</text>
+        <text x="4" y="178" font-size="13">Later, without you</text>
+      </svg>
+      <figcaption>Everything above the dashed line works with no signal.</figcaption>
+    </figure>
+
+    <p>The photo waits in the phone's local database with its meal. The app tries Gemini straight away if it can. If you've locked the phone or Google is busy, it tries again when you next open the app. After several failures it stops and offers two choices: type a number, or keep it as a special meal. Until the number arrives the day counts as even, just like a special day, so a slow estimate can't distort the week.</p>
+    <p>The ✨ button stays for the times you want an answer now. It gets a hard limit of 20 seconds, including one automatic switch to a second model.</p>
+
+    <h2 id="nudges">Notifications: leave them out for now</h2>
+    <p>The studies show a small effect. The ones about what to log matter more.</p>
+    <table>
+      <tr><th>Question</th><th>What was found</th></tr>
+      <tr><td>Do prompts bring people back to an app?</td><td>Slightly. In a trial of 1,255 people using a wellbeing app, a tailored message made logging in the next 24 hours <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC6293241/">3.9% more likely</a>, in relative terms.</td></tr>
+      <tr><td>Do they lead to more weight loss?</td><td>Not shown. In one trial the notified group <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC7055755/">lost more fat, but total weight loss wasn't significantly different</a>. The messages were bundled with activity goals.</td></tr>
+      <tr><td>Does every day have to be complete?</td><td>It didn't seem to in a 90-person app study. <a href="https://pubmed.ncbi.nlm.nih.gov/35664248/">Consistent weeks went with weight loss; complete ones did not</a>. Consistent meant three or more days logged. This is a correlation.</td></tr>
+      <tr><td>Is simpler logging good enough?</td><td>Promising. A 72-person pilot found <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC9469733/">tracking only high-calorie foods</a> also gave meaningful weight loss at six months.</td></tr>
+      <tr><td>Do planned indulgences do harm?</td><td>They didn't in a small study of 36 dieters. Those with a planned day off <a href="https://digest.bps.org.uk/2016/04/18/good-news-planning-naughty-lapses-can-help-you-achieve-your-goals">lost as much and stayed more motivated</a>.</td></tr>
+    </table>
+    <p>Reminders would also cost more here than they look. An installed web app can't reliably schedule its own, because Chrome's trial of that feature ended without a launch. Real push needs a small server sending the messages. That is a lot to maintain for a small effect, especially for someone who prefers carrot to stick.</p>
+    <p>If you'd like to test the idea, set one repeating phone alarm for the evening. It needs no code, and it will tell us whether reminders help you.</p>
+
+    <h3 id="carrot">The carrot instead</h3>
+    <p>The app will show <strong>days logged</strong>: "5 of the last 7 days". Special meals count, and so do days with only one entry. A missed day lowers it by one and it recovers on its own. There is no streak to break.</p>
+    <p>Coming back after a gap gets one friendly line and a clean page. The app won't mention how long it has been or ask you to fill anything in. Charts can start from the day you came back, with the full history one tap away. You can start without weighing in.</p>
+
+    <h2 id="look">The look stays as it is</h2>
+    <p>Three new directions were tried and none was right, so the current design stays. New buttons and rows use the colours, type and components already in <code>style-guide.html</code>.</p>
+
+    <h2 id="rules">Rules</h2>
+    <p>These hold for every phase. The numbers are permanent.</p>
+    <ol class="rules">
+      <li><span class="tag">R1</span> Saving a meal never waits for the network or for Gemini.</li>
+      <li><span class="tag">R2</span> A special meal never asks for, guesses or displays calories. It is stored as a <code>food</code> entry with no <code>calories</code> and <code>calorieSource: 'special'</code>. A photo meal awaiting its estimate uses <code>'waiting'</code>.</li>
+      <li><span class="tag">R3</span> A day containing a special or waiting meal is neutral: its balance is zero and it counts as a logged day. One shared function decides this, and every average, chart and verdict calls it.</li>
+      <li><span class="tag">R4</span> The Google Sheet stays on schema v5. The new values fit in the existing <code>calorie_source</code> column.</li>
+      <li><span class="tag">R5</span> No streaks, no counts of missed days, no red for eating. Wording is friendly, brief and factual, and special days get no encouragement to indulge.</li>
+      <li><span class="tag">R6</span> The repo is public. Plans, ledgers, commits and PRs contain no weights, health details or real entries.</li>
+      <li><span class="tag">R7</span> Every phase bumps the version in both <code>index.html</code> and <code>service-worker.js</code>, and updates <code>STATUS.md</code> and the code map in <code>CLAUDE.md</code> where they've changed.</li>
+      <li><span class="tag">R8</span> When a model is switched automatically, the result says which one answered. This replaces v1.7.0's choice to always ask first.</li>
+      <li data-open><span class="tag">R9</span> <span class="status-word">Open.</span> Which Gemini model goes first for photos, and which second. Phase 2 settles it by timing the candidates on the same few meal photos and comparing their answers.</li>
+      <li><span class="tag">R10</span> The current look stays. New controls reuse existing styles, and no phase restyles existing screens.</li>
+      <li data-open><span class="tag">R11</span> <span class="status-word">Open.</span> Whether to add notifications. Revisit about four weeks after phase 4, sooner if a phone alarm turns out to help.</li>
+    </ol>
+
+    <h2 id="traps">Traps</h2>
+    <ol class="traps">
+      <li><span class="tag">T1</span> Several places treat "no food calories" as "nothing logged" and skip the day. A day with only a special meal has none, so <code>computeRollingDeficit</code> and <code>computeWeeklyOutlook</code> would drop it when it should count as zero. Check for a neutral day first.</li>
+      <li><span class="tag">T2</span> A week with many zeros averages close to zero, and <code>renderCalorieTotal</code> colours that with the softened amber used for caution. A week that is even because of special days should look calm, and its wording must not say "over".</li>
+      <li><span class="tag">T3</span> <code>handleAdd</code> only writes <code>calorieSource</code> when there are calories, and rows without calories get a ✨ button. A special meal built the obvious way loses its marker and then invites an estimate.</li>
+      <li><span class="tag">T4</span> <code>weeklyNetDeficitStats</code> credits an empty day with its whole target and counts it as missing. A special day needs neither: set the balance to zero and leave the target, activity and missing-day count out of it.</li>
+      <li><span class="tag">T5</span> Android freezes the page when the phone locks, so a request in flight may vanish without an error. Record each attempt before it starts, and pick up unfinished ones when the app becomes visible again.</li>
+      <li><span class="tag">T6</span> An estimate can come back after the meal was edited or deleted. Look the entry up again by <code>uuid</code> before writing, and drop the result if the entry is gone or already has a number.</li>
+      <li><span class="tag">T7</span> <code>localhost:8000</code> has its own local database, but if it's connected to the Sheet it writes test meals into the real one. Test disconnected.</li>
+      <li><span class="tag">T8</span> The phone only gets a build after its PR merges. Check at phone width on localhost before the merge, then on the Pixel afterwards, and report the two separately.</li>
+    </ol>
+
+    <h2 id="phases">Phases</h2>
+    <p>Special meals come first because they caused most of the gaps, and because the photo queue relies on the same "neutral day" logic. The app stays usable throughout, so logging can restart today.</p>
+
+    <section class="phase">
+      <h3 id="phase-1"><span class="numeral">1</span>Special meals</h3>
+      <p>One tap logs a special meal, and every number in the app treats the day fairly.</p>
+      <dl class="phase-facts">
+        <dt>Model</dt>
+        <dd><span class="model sonnet">Sonnet</span> The behaviour is settled above and the affected functions are named.</dd>
+        <dt>In scope</dt>
+        <dd><ul>
+          <li>The Special meal button, with an optional name and time of day, including marking one ahead for later today.</li>
+          <li>The shared neutral-day function, used in the rolling average, weekly outlook, weekly bars and both calorie charts.</li>
+          <li>The special-day version of the calorie tile, and the row's appearance.</li>
+          <li>The data export and a round trip through the Sheet.</li>
+        </ul></dd>
+        <dt>Left out</dt>
+        <dd>New colours or layout, and marking days beyond today.</dd>
+        <dt>Done when</dt>
+        <dd>You can log a special dinner in two taps, the tile stops counting, and tomorrow's 7-day average includes today as a zero.</dd>
+      </dl>
+    </section>
+
+    <section class="phase">
+      <h3 id="phase-2"><span class="numeral">2</span>A Gemini call that can't hang</h3>
+      <p>Current models, a firm time limit and an automatic second try.</p>
+      <dl class="phase-facts">
+        <dt>Model</dt>
+        <dd><span class="model sonnet">Sonnet</span> A contained change to a few functions, with a clear pass or fail.</dd>
+        <dt>In scope</dt>
+        <dd><ul>
+          <li>Confirm image input, the thinking setting and your free limits against Google's docs and AI Studio.</li>
+          <li>Time the candidate models on a handful of your photos and settle R9.</li>
+          <li>Time limits, automatic fallback and the lowest suitable thinking level, for food and activity.</li>
+          <li>Remove the "Try with Gemini 2.5" button.</li>
+        </ul></dd>
+        <dt>Left out</dt>
+        <dd>Background estimating, which is phase 3. No paid tier.</dd>
+        <dt>Done when</dt>
+        <dd>With the network throttled or blocked, ✨ always finishes within 20 seconds, with a number or a plain message.</dd>
+      </dl>
+    </section>
+
+    <section class="phase">
+      <h3 id="phase-3"><span class="numeral">3</span>Snap and eat</h3>
+      <p>Taking the photo logs the meal. The number follows when it can.</p>
+      <dl class="phase-facts">
+        <dt>Model</dt>
+        <dd><span class="model sonnet">Sonnet</span> The flow and its failure cases are spelled out in T5 and T6. If those prove slippery on the phone, step up then.</dd>
+        <dt>In scope</dt>
+        <dd><ul>
+          <li>A Snap button that saves as soon as the photo is taken.</li>
+          <li>A local photo queue, processed now, on reconnect and when the app is opened.</li>
+          <li>The waiting row, the quiet arrival of the number, and the choice offered after repeated failures.</li>
+          <li>Deleting the local photo once its meal is settled.</li>
+        </ul></dd>
+        <dt>Left out</dt>
+        <dd>Estimating while the app is closed, and changes to the Google Photos copy.</dd>
+        <dt>Done when</dt>
+        <dd>In flight mode you can snap a meal and close the app. Reopen it online and the number fills in without a tap.</dd>
+      </dl>
+    </section>
+
+    <section class="phase">
+      <h3 id="phase-4"><span class="numeral">4</span>Easy to come back to</h3>
+      <p>The app notices the days you do log, and makes returning feel ordinary.</p>
+      <dl class="phase-facts">
+        <dt>Model</dt>
+        <dd><span class="model sonnet">Sonnet</span> Small screens and careful wording, using data the app already has.</dd>
+        <dt>In scope</dt>
+        <dd><ul>
+          <li>Days logged, out of the last seven.</li>
+          <li>The welcome-back line after three or more empty days.</li>
+          <li>A "since you came back" range for the charts.</li>
+          <li>Leaving empty days out of the weekly deficit bars.</li>
+        </ul></dd>
+        <dt>Left out</dt>
+        <dd>Streaks, badges, notifications and prompts to fill in old days.</dd>
+        <dt>Done when</dt>
+        <dd>After a gap, the first screen offers today and nothing to catch up on, and one logged meal moves days logged up by one.</dd>
+      </dl>
+    </section>
+
+  </main>
+</div>
+
+</body>
+</html>
