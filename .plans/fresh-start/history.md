@@ -23,3 +23,6 @@ PR: https://github.com/andybastable-home/food-and-weight/pull/1
 Committed directly to main at Andy's request (no PR).
 - Added the Special meal button and form, the neutral-day helpers, the even tile and chart markers. v1.8.0.
 - Checked in headless Chrome at phone width with made-up data and no Sheet connected.
+
+## 2026-12-30 13:15, design change
+- Andy: a special meal is a way of logging food, not a top-level action. Moved the button into the Log Food form and removed the separate special form (v1.8.1). DESIGN updated.

@@ -1325,28 +1325,7 @@ function renderEntryForm() {
       isFormOpen = true;
       renderEntryForm();
     });
-    if (currentTab !== 'food') {
-      els.formContainer.replaceChildren(toggleBtn);
-      return;
-    }
-    const specialBtn = document.createElement('button');
-    specialBtn.type = 'button';
-    specialBtn.className = 'btn btn-ghost';
-    specialBtn.textContent = 'Special meal';
-    specialBtn.style.flexShrink = '0';
-    specialBtn.addEventListener('click', () => {
-      isFormOpen = 'special';
-      renderEntryForm();
-    });
-    const buttons = document.createElement('div');
-    buttons.style.cssText = 'display:flex;gap:var(--space-2);';
-    buttons.append(toggleBtn, specialBtn);
-    els.formContainer.replaceChildren(buttons);
-    return;
-  }
-
-  if (currentTab === 'food' && isFormOpen === 'special') {
-    renderSpecialMealForm();
+    els.formContainer.replaceChildren(toggleBtn);
     return;
   }
 
@@ -1679,6 +1658,27 @@ function renderEntryForm() {
 
   form.appendChild(saveBtn);
 
+  // Logs the meal with no calories, taking any name and time already entered.
+  // Not offered over a prefill, which is already a specific food with a number.
+  if (currentTab === 'food' && !prefill) {
+    const specialBtn = document.createElement('button');
+    specialBtn.type = 'button';
+    specialBtn.className = 'btn btn-ghost';
+    specialBtn.textContent = 'Special meal';
+    specialBtn.style.width = '100%';
+    specialBtn.addEventListener('click', async () => {
+      specialBtn.disabled = true;
+      const selected = form.querySelector('input[name="timeCategory"]:checked');
+      const ok = await handleAdd('food', {
+        special: true,
+        text: input.value,
+        timeCategory: selected ? selected.value : undefined,
+      });
+      if (ok) renderEntryForm();
+    });
+    form.appendChild(specialBtn);
+  }
+
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const formData = {
@@ -1720,54 +1720,6 @@ function renderEntryForm() {
       }
       renderEntryForm();
     }
-  });
-
-  els.formContainer.replaceChildren(form);
-}
-
-function renderSpecialMealForm() {
-  const form = document.createElement('form');
-  form.className = 'entry-form';
-  form.autocomplete = 'off';
-
-  const input = document.createElement('input');
-  input.type = 'text';
-  input.name = 'text';
-  input.className = 'entry-input';
-  input.maxLength = 500;
-  input.placeholder = 'Name (optional)';
-  input.enterKeyHint = 'send';
-
-  const pills = buildCategoryPills(getTimeCategory(Date.now()));
-  // No plan styling: a later category still saves as a real entry.
-  for (const pill of pills.children) pill.classList.remove('category-pill-future');
-
-  const saveBtn = document.createElement('button');
-  saveBtn.type = 'submit';
-  saveBtn.className = 'btn btn-primary';
-  saveBtn.textContent = 'Save special meal';
-
-  const cancelBtn = document.createElement('button');
-  cancelBtn.type = 'button';
-  cancelBtn.className = 'btn btn-ghost';
-  cancelBtn.textContent = 'Cancel';
-  cancelBtn.addEventListener('click', () => {
-    isFormOpen = false;
-    renderEntryForm();
-  });
-
-  form.append(buildInputWrap(TYPES.food, input), pills, saveBtn, cancelBtn);
-
-  form.addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    saveBtn.disabled = true;
-    const selected = form.querySelector('input[name="timeCategory"]:checked');
-    const ok = await handleAdd('food', {
-      special: true,
-      text: input.value,
-      timeCategory: selected ? selected.value : undefined,
-    });
-    if (ok) renderEntryForm();
   });
 
   els.formContainer.replaceChildren(form);
