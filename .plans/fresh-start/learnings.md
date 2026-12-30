@@ -22,3 +22,8 @@ Andy didn't take to any of the three look concepts (Enamel, Allotment, Late supp
 
 ## 2026-12-30 11:58, planning
 Opening PRs here needs gh to be on the andybastable-home account. With andybastable active it fails with "must be a collaborator". Switch with gh auth switch, then switch back.
+
+## 2026-12-30 12:57, phase 1
+A special meal is never a pending plan, even with a later time of day, so marking dinner at lunch settles the day at once.
+
+Andy was happy for Claude to test with a throwaway headless Chrome driven from a node script over the DevTools protocol (no new dependencies). A fresh profile has no Sheet connection, which covers T7.

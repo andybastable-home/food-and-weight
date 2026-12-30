@@ -18,3 +18,8 @@ PR:
 ## 2026-12-30 11:58, plan PR opened
 PR: https://github.com/andybastable-home/food-and-weight/pull/1
 - Fills in the link left blank in the previous entry.
+
+## 2026-12-30 12:57, phase 1: Special meals
+Committed directly to main at Andy's request (no PR).
+- Added the Special meal button and form, the neutral-day helpers, the even tile and chart markers. v1.8.0.
+- Checked in headless Chrome at phone width with made-up data and no Sheet connected.

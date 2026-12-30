@@ -312,6 +312,33 @@ function isFutureCategory(date, category) {
 }
 
 // ------------------------------------------------------------------
+// Neutral days
+// ------------------------------------------------------------------
+// A special meal, or one still waiting for its estimate, makes the whole day
+// even: balance zero, counted as logged. Every average, chart and verdict goes
+// through these helpers.
+const NEUTRAL_SOURCES = ['special', 'waiting'];
+const SPECIAL_DEFAULT_TEXT = 'Special meal';
+
+function isNeutralMeal(e) {
+  return e.type === 'food' && !e.pending && NEUTRAL_SOURCES.includes(e.calorieSource);
+}
+
+function isNeutralDay(entries) {
+  return entries.some(isNeutralMeal);
+}
+
+// The next three take day records from loadProgressRange.
+function isUsableDay(d) {
+  return d.neutral || (d.targetKcal != null && d.foodKcal > 0);
+}
+
+// Positive = deficit.
+function dayDeficit(d) {
+  return d.neutral ? 0 : d.targetKcal + d.workoutKcal - d.foodKcal;
+}
+
+// ------------------------------------------------------------------
 // State + DOM refs
 // ------------------------------------------------------------------
 let currentDate = startOfDay(new Date());
@@ -391,7 +418,7 @@ async function handleAdd(type, formData) {
   const entry = { type, uuid: crypto.randomUUID() };
 
   if (config.inputKind === 'text') {
-    const text = (formData.text || '').trim();
+    const text = (formData.text || '').trim() || (formData.special ? SPECIAL_DEFAULT_TEXT : '');
     if (!text) return false;
     entry.text = text;
     // Raw input = what the user originally typed, before AI canonicalisation.
@@ -422,8 +449,12 @@ async function handleAdd(type, formData) {
     // synced, excluded from all real totals until explicitly confirmed. Confirming
     // an existing plan (confirmPlan) always lands a real entry, even if its
     // category hasn't arrived yet.
-    entry.pending = (!formData.confirmPlan && isFutureCategory(currentDate, entry.timeCategory)) || undefined;
+    // A special meal is never a plan: marking dinner early settles the day now.
+    entry.pending = (!formData.confirmPlan && !formData.special
+      && isFutureCategory(currentDate, entry.timeCategory)) || undefined;
   }
+
+  if (formData.special) entry.calorieSource = 'special';
 
   if ((type === 'food' || type === 'workout') && formData.calories) {
     const calories = parseFloat(formData.calories);
@@ -922,6 +953,7 @@ async function buildAnalysisDump() {
     `# diet_context: ${clean(localStorage.getItem('fw_gemini_context')) || '(none)'}`,
     `# fitness_context: ${clean(localStorage.getItem('fw_gemini_fitness_context')) || '(none)'}`,
     `# entries: ${all.length} rows, ${range}`,
+    `# cal_src=special: special meal with no calories; that whole day counts as balance zero`,
     `# format: TSV; maintenance target = BMR(Mifflin) x multiplier from 7-day trailing weight, logged activity adds on top`,
     '',
   ].join('\n');
@@ -1293,7 +1325,28 @@ function renderEntryForm() {
       isFormOpen = true;
       renderEntryForm();
     });
-    els.formContainer.replaceChildren(toggleBtn);
+    if (currentTab !== 'food') {
+      els.formContainer.replaceChildren(toggleBtn);
+      return;
+    }
+    const specialBtn = document.createElement('button');
+    specialBtn.type = 'button';
+    specialBtn.className = 'btn btn-ghost';
+    specialBtn.textContent = 'Special meal';
+    specialBtn.style.flexShrink = '0';
+    specialBtn.addEventListener('click', () => {
+      isFormOpen = 'special';
+      renderEntryForm();
+    });
+    const buttons = document.createElement('div');
+    buttons.style.cssText = 'display:flex;gap:var(--space-2);';
+    buttons.append(toggleBtn, specialBtn);
+    els.formContainer.replaceChildren(buttons);
+    return;
+  }
+
+  if (currentTab === 'food' && isFormOpen === 'special') {
+    renderSpecialMealForm();
     return;
   }
 
@@ -1672,6 +1725,54 @@ function renderEntryForm() {
   els.formContainer.replaceChildren(form);
 }
 
+function renderSpecialMealForm() {
+  const form = document.createElement('form');
+  form.className = 'entry-form';
+  form.autocomplete = 'off';
+
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.name = 'text';
+  input.className = 'entry-input';
+  input.maxLength = 500;
+  input.placeholder = 'Name (optional)';
+  input.enterKeyHint = 'send';
+
+  const pills = buildCategoryPills(getTimeCategory(Date.now()));
+  // No plan styling: a later category still saves as a real entry.
+  for (const pill of pills.children) pill.classList.remove('category-pill-future');
+
+  const saveBtn = document.createElement('button');
+  saveBtn.type = 'submit';
+  saveBtn.className = 'btn btn-primary';
+  saveBtn.textContent = 'Save special meal';
+
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'btn btn-ghost';
+  cancelBtn.textContent = 'Cancel';
+  cancelBtn.addEventListener('click', () => {
+    isFormOpen = false;
+    renderEntryForm();
+  });
+
+  form.append(buildInputWrap(TYPES.food, input), pills, saveBtn, cancelBtn);
+
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    saveBtn.disabled = true;
+    const selected = form.querySelector('input[name="timeCategory"]:checked');
+    const ok = await handleAdd('food', {
+      special: true,
+      text: input.value,
+      timeCategory: selected ? selected.value : undefined,
+    });
+    if (ok) renderEntryForm();
+  });
+
+  els.formContainer.replaceChildren(form);
+}
+
 function buildEntryRow(entry) {
   const config = TYPES[entry.type];
   const li = document.createElement('li');
@@ -1697,7 +1798,15 @@ function buildEntryRow(entry) {
   display.textContent = config.formatDisplay(entry);
   row.append(display);
 
-  if ((entry.type === 'food' || entry.type === 'workout') && entry.calories) {
+  if (isNeutralMeal(entry)) {
+    // No calories and no ✨: there is nothing to estimate.
+    if (entry.calorieSource === 'special' && entry.text !== SPECIAL_DEFAULT_TEXT) {
+      const tag = document.createElement('span');
+      tag.className = 'entry-calories';
+      tag.textContent = 'special';
+      row.append(tag);
+    }
+  } else if ((entry.type === 'food' || entry.type === 'workout') && entry.calories) {
     const cal = document.createElement('span');
     cal.className = 'entry-calories';
     cal.textContent = `${Math.round(entry.calories)} kcal`;
@@ -1934,6 +2043,11 @@ async function refreshList() {
       els.calTotal.hidden = true;
       return;
     }
+    if (isNeutralDay(foodDay)) {
+      renderNeutralTotal(isToday);
+      els.calTotal.hidden = false;
+      return;
+    }
     const workoutDay = currentTab === 'workout' ? entries : await loadEntries(currentDate, 'workout');
     const sumCal = (rows) => Math.round(rows.reduce((sum, e) => sum + (e.calories || 0), 0));
     const foodConfirmed = sumCal(foodDay.filter(e => !e.pending));
@@ -1953,17 +2067,18 @@ async function refreshList() {
 
 // Average daily net deficit over the trailing `windowDays` complete days before
 // `date` (positive = deficit). Days with no food logged are treated as unlogged
-// and skipped. Returns { avgDaily, daysUsed } or null when there's nothing usable.
+// and skipped, except neutral days, which count as zero. Returns { avgDaily, daysUsed } or null when there's nothing usable.
 async function computeRollingDeficit(date, windowDays = 7) {
   const { days } = await loadProgressRange(addDays(date, -windowDays), addDays(date, -1));
-  let sum = 0, used = 0;
+  let sum = 0, used = 0, neutral = 0;
   for (const d of days) {
-    if (d.targetKcal == null || d.foodKcal === 0) continue;
-    sum += d.targetKcal + d.workoutKcal - d.foodKcal;
+    if (!isUsableDay(d)) continue;
+    sum += dayDeficit(d);
     used++;
+    if (d.neutral) neutral++;
   }
   if (used === 0) return null;
-  return { avgDaily: sum / used, daysUsed: used };
+  return { avgDaily: sum / used, daysUsed: used, neutralDays: neutral };
 }
 
 function buildCalRing(confirmedProgress, pendingProgress = 0) {
@@ -2021,6 +2136,30 @@ function buildCalRing(confirmedProgress, pendingProgress = 0) {
   return { wrap, inner };
 }
 
+function renderNeutralTotal(isToday) {
+  els.calTotal.replaceChildren();
+  els.calTotal.classList.remove('is-under', 'is-over', 'is-near');
+  els.calTotal.classList.add('is-muted');
+
+  const { wrap, inner } = buildCalRing(1);
+  const hero = document.createElement('div');
+  hero.className = 'cal-hero';
+  hero.textContent = '=';
+  const unit = document.createElement('div');
+  unit.className = 'cal-hero-unit';
+  unit.textContent = 'even';
+  inner.append(hero, unit);
+
+  const text = document.createElement('div');
+  text.className = 'cal-text';
+  const status = document.createElement('div');
+  status.className = 'cal-detail';
+  status.textContent = `Special meal logged. ${isToday ? 'Today' : 'This day'} counts as even.`;
+  text.append(status);
+
+  els.calTotal.append(wrap, text);
+}
+
 function renderCalorieTotal({ foodConfirmed, foodPending, workoutConfirmed, workoutPending, target, rolling }) {
   els.calTotal.replaceChildren();
   els.calTotal.classList.remove('is-under', 'is-over', 'is-muted', 'is-near');
@@ -2067,9 +2206,11 @@ function renderCalorieTotal({ foodConfirmed, foodPending, workoutConfirmed, work
   const ROLLING_VERDICT_MIN_DAYS = 6;
   const r = rolling ? Math.round(rolling.avgDaily) : null; // +ve = banking a deficit
   const enoughForVerdict = rolling != null && rolling.daysUsed >= ROLLING_VERDICT_MIN_DAYS;
-  const rollingGood = !enoughForVerdict || r >= 75; // optimistic when partial
   const rollingOver = enoughForVerdict && r <= -75;
-  const weekBanking = enoughForVerdict && rollingGood; // enough data to cite a figure
+  // A week pulled towards zero by special meals stays calm, not "holding steady".
+  const rollingGood = !enoughForVerdict || r >= 75 // optimistic when partial
+    || (rolling.neutralDays > 0 && !rollingOver);
+  const weekBanking = enoughForVerdict && r >= 75; // enough data to cite a figure
 
   els.calTotal.classList.add(rollingGood ? 'is-under' : 'is-near');
 
@@ -2165,8 +2306,9 @@ async function loadProgressRange(startDate, endDate) {
     const dayStart = startOfDay(d).getTime();
     const dayEnd = endOfDay(d).getTime();
 
-    const foodKcal = foodEntries
-      .filter(e => e.timestamp >= dayStart && e.timestamp <= dayEnd)
+    const dayFood = foodEntries.filter(e => e.timestamp >= dayStart && e.timestamp <= dayEnd);
+    const neutral = isNeutralDay(dayFood);
+    const foodKcal = dayFood
       .reduce((sum, e) => sum + (e.calories || 0), 0);
 
     const workoutKcal = workoutEntries
@@ -2198,7 +2340,7 @@ async function loadProgressRange(startDate, endDate) {
       }
     }
 
-    days.push({ date: d.toISOString().slice(0, 10), foodKcal, workoutKcal, weight, weightAvg7, targetKcal });
+    days.push({ date: d.toISOString().slice(0, 10), neutral, foodKcal, workoutKcal, weight, weightAvg7, targetKcal });
     d = addDays(d, 1);
   }
   return { days };
@@ -2278,6 +2420,17 @@ function xLabelEvery(n) {
   return 30;
 }
 
+// Stands in for a bar on a neutral day.
+function addNeutralMarker(svg, i, n, y) {
+  const bw = barWidth(n);
+  svg.appendChild(svgEl('circle', {
+    cx: (barXPos(i, n) + bw / 2).toFixed(1),
+    cy: y.toFixed(1),
+    r: Math.max(1.5, Math.min(3, bw / 2)).toFixed(1),
+    class: 'chart-dot',
+  }));
+}
+
 function makeChartWrap(title) {
   const fig = document.createElement('figure');
   fig.className = 'chart';
@@ -2337,7 +2490,7 @@ function buildCaloriesChart(days) {
   const n = days.length;
   const bw = barWidth(n);
   const getBarX = (i) => barXPos(i, n) + bw / 2;
-  const maxFood = Math.max(...days.map(d => d.foodKcal), 0);
+  const maxFood = Math.max(...days.map(d => d.neutral ? 0 : d.foodKcal), 0);
   const maxTarget = Math.max(...days.map(d => (d.targetKcal ?? 0) + d.workoutKcal), 0);
   const yMin = 1000;
   const yMax = Math.max(maxFood, maxTarget, yMin + 200) * 1.1;
@@ -2346,6 +2499,10 @@ function buildCaloriesChart(days) {
 
   for (let i = 0; i < n; i++) {
     const d = days[i];
+    if (d.neutral) {
+      addNeutralMarker(svg, i, n, CP.t + PH - 4);
+      continue;
+    }
     if (!d.foodKcal) continue;
     const effectiveTarget = d.targetKcal != null ? d.targetKcal + d.workoutKcal : null;
     const barClass = effectiveTarget == null ? 'is-neutral'
@@ -2373,7 +2530,8 @@ function buildNetBalanceChart(days) {
   const { fig, svg } = makeChartWrap('Net Balance (kcal)');
   const n = days.length;
   const bw = barWidth(n);
-  const nets = days.map(d => (d.targetKcal != null && d.foodKcal) ? d.foodKcal - d.workoutKcal - d.targetKcal : null);
+  // Chart sign is the reverse of dayDeficit: surplus is positive here.
+  const nets = days.map(d => isUsableDay(d) ? 0 - dayDeficit(d) : null);
   const vals = nets.filter(v => v != null);
   if (!vals.length) {
     const t = svgEl('text', { x: CHART_W / 2, y: CHART_H / 2, class: 'chart-empty', 'text-anchor': 'middle' });
@@ -2392,6 +2550,10 @@ function buildNetBalanceChart(days) {
 
   for (let i = 0; i < n; i++) {
     const net = nets[i];
+    if (days[i].neutral) {
+      addNeutralMarker(svg, i, n, zeroY);
+      continue;
+    }
     if (net == null || net === 0) continue;
     const isOver = net > 0;
     const yNet = chartYPos(net, yMin, yMax);
@@ -2459,7 +2621,8 @@ function groupDaysIntoWeeks(days, now) {
 }
 
 // Sum of (target + workout - food) over days in a week (positive = deficit).
-// Days without targetKcal are skipped entirely. Returns { deficit, missingFoodDays }
+// Neutral days add zero and are never missing. Other days without targetKcal are
+// skipped entirely. Returns { deficit, missingFoodDays }
 // where missingFoodDays counts target-known days that had zero food logged — a
 // heuristic for "I forgot to log that day" since a real fasted day is rare.
 function weeklyNetDeficitStats(weekDays) {
@@ -2467,6 +2630,10 @@ function weeklyNetDeficitStats(weekDays) {
   let usableDays = 0;
   let missingFoodDays = 0;
   for (const d of weekDays) {
+    if (d.neutral) {
+      usableDays++;
+      continue;
+    }
     if (d.targetKcal == null) continue;
     sum += d.targetKcal + d.workoutKcal - d.foodKcal;
     usableDays++;
@@ -2493,9 +2660,9 @@ function computeWeeklyOutlook(days, now) {
 
   // Forecast from the trailing 7 complete days that were actually logged.
   let forecastLoss = null;
-  const last7 = complete.slice(-7).filter(d => d.targetKcal != null && d.foodKcal > 0);
+  const last7 = complete.slice(-7).filter(isUsableDay);
   if (last7.length >= 3) {
-    const avgDaily = last7.reduce((s, d) => s + (d.targetKcal + d.workoutKcal - d.foodKcal), 0) / last7.length;
+    const avgDaily = last7.reduce((s, d) => s + dayDeficit(d), 0) / last7.length;
     forecastLoss = (avgDaily * 7) / KCAL_PER_KG;
   }
 
@@ -2535,7 +2702,9 @@ function computeWeeklyOutlook(days, now) {
   // Below ~0.2 kg/wk a number is inside scale noise — show words, not false precision.
   const showNumber = !gaining && low >= 0.2;
 
-  return { forecastLoss, trendLoss, low, high, band, showNumber };
+  const hasNeutral = last7.some(d => d.neutral);
+
+  return { forecastLoss, trendLoss, low, high, band, showNumber, hasNeutral };
 }
 
 const OUTLOOK_WORD = {
@@ -2590,7 +2759,7 @@ function buildOutlookTile(outlook) {
     detail.textContent = 'Up a little this week — a lighter day or two will set it right.';
   } else if (!outlook.showNumber) {
     detail.textContent = outlook.band === 'holding'
-      ? 'Holding steady — not gaining. Back at it tomorrow.'
+      ? (outlook.hasNeutral ? 'Holding steady — not gaining.' : 'Holding steady — not gaining. Back at it tomorrow.')
       : 'Heading the right way — still early in the week.';
   } else {
     const lo = fmtKg(outlook.low);

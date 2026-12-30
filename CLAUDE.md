@@ -53,6 +53,7 @@ Organized by `// ----` banner comments — grep the banner text to jump:
 | `Database`                                  | Dexie schema v1→v3 + upgrades; `SHEET_SCHEMA_VERSION`; weekly-goal defaults  |
 | `Type config`                               | `TYPES` map: food / weight / waist / workout / skip_food / measurements      |
 | `Date / number helpers`                     | `startOfDay`, `addDays`, `getTimeCategory`, `TIME_CATEGORIES`, etc.          |
+| `Neutral days`                              | `isNeutralDay` / `isUsableDay` / `dayDeficit`: the one rule for special and waiting meals |
 | `State + DOM refs`                          | `currentDate`, `currentTab`, `els` (cached DOM lookups)                      |
 | `Data access`, `Actions`                    | Dexie reads/writes; `handleAdd`, `createSkipMarker`, `setDate`/`setTab`      |
 | `AI estimation`                             | Gemini calls for food + workout                                              |
@@ -72,7 +73,7 @@ Schema-version gating: `SHEET_SCHEMA_VERSION` is the version this build understa
 
 ### Data shape (quick reference)
 
-- **IndexedDB** `FoodAndWeight` / store `entries`, keyed `++id` with unique `uuid`. Entry shape: `{ uuid, type, timestamp, text?, value?, calories?, timeCategory?, effort?, rawInput?, aiSuggestedTitle?, aiSuggestedCalories?, calorieSource?, calorieConfidence?, aiReasoning?, syncedAt? }`. Skip-day rows use `type: 'skip_food'` with reason in `text`.
+- **IndexedDB** `FoodAndWeight` / store `entries`, keyed `++id` with unique `uuid`. Entry shape: `{ uuid, type, timestamp, text?, value?, calories?, timeCategory?, effort?, rawInput?, aiSuggestedTitle?, aiSuggestedCalories?, calorieSource?, calorieConfidence?, aiReasoning?, syncedAt? }`. Skip-day rows use `type: 'skip_food'` with reason in `text`. A special meal is a `food` entry with no `calories` and `calorieSource: 'special'` (`'waiting'` is reserved for photo meals); it makes its day's balance zero.
 - **Google Sheet — three tabs:**
   - `Entries` (cols A–P, v5 header) — see `ENTRIES_HEADER_V5`. Column P (`ai_reasoning`) holds Gemini's free-text explanation for review/calibration; blank on user-entered or pre-v5 rows.
   - `Metadata` — `A1/B1` schema version, `A2/B2` back-dating convention, `A3:B5` profile, plus AI-context rows below. (`A6:B8` formerly held a weekly-goal target, retired in v1.1.0; the sync now blanks those rows.)

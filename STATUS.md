@@ -1,7 +1,10 @@
 # Status
 
 ## Current state
-**v1.7.0 shipped.** Gemini 503 resilience + photo safety net:
+**v1.8.0 — special meals** (fresh-start plan phase 1, `.plans/fresh-start/`). Food tab has a **Special meal** button; the whole day then has a balance of zero in every average, chart and verdict.
+- **Check on the Pixel:** log one, see the tile and the row; next day, Progress charts and the sheet round trip (`calorie_source = special`).
+
+**v1.7.0.** Gemini 503 resilience + photo safety net:
 - **Photo → Google Photos.** Capturing a food photo now best-effort uploads it to Google Photos (new `photoslibrary.appendonly` scope on the shared project) so the original survives an AI outage and can be reused in an LLM chat. Status shown under the thumbnail. **Andy must reconnect once in Settings** to mint a token carrying the new scope (a 401/403 status message prompts this).
 - **503 fall-back.** Photo estimates hit `gemini-3.5-flash`, which can be overloaded for sustained stretches (80+ 503s on 2026-06-24). On a 5xx the estimator now offers an explicit one-tap **"Try with Gemini 2.5"** (no silent model switch); the result is tagged "(via 2.5)".
 - **Watch on next phone test:** confirm the Photos upload actually works over CORS from the installed PWA — if the upload/batchCreate endpoints reject the browser request, we need a fallback (Web Share / download).
