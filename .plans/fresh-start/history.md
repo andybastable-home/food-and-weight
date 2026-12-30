@@ -10,3 +10,7 @@
 ## 2026-12-30 11:56, design change
 - Dropped the new look phase and removed concepts.html. The plan now has four phases; the old phase 5 is phase 4.
 - Replaced the special-day wording with a plain statement.
+
+## 2026-12-30 11:58, plan approved
+PR: 
+- Andy approved the four-phase plan.
