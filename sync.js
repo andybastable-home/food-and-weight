@@ -900,6 +900,7 @@ async function pullEntriesFromSheet() {
       }
 
       const existing = await db.entries.where('uuid').equals(uuid).first();
+      if (existing?.dirty) continue; // local edit still to be pushed
       if (existing) {
         await db.entries.update(existing.id, fields);
         updated++;
@@ -912,7 +913,7 @@ async function pullEntriesFromSheet() {
     // (synced: true) but whose uuid is no longer in the sheet snapshot was deleted
     // on another device. Local-only entries (synced: false) are protected.
     const removed = await db.entries
-      .filter((e) => e.synced === true && e.uuid && !sheetUuids.has(e.uuid))
+      .filter((e) => e.synced === true && !e.dirty && e.uuid && !sheetUuids.has(e.uuid))
       .delete();
 
     console.log(`[sync] Pulled ${added + updated} entries (${added} new, ${updated} updated, ${removed} removed)`);
@@ -1019,6 +1020,7 @@ async function updateEntryInSheet(entry) {
   );
   console.log('[sync] Row updated in sheet:', entry.uuid);
   upsertDailyTargetsForEntries([entry]).catch(() => {});
+  return true;
 }
 
 function extractSheetId(input) {
@@ -1092,7 +1094,7 @@ async function actionConnect() {
       await pullProfileAndGoalFromSheet();
       const n = await pullEntriesFromSheet();
       renderSyncUI();
-      syncUnsyncedEntries().catch(() => {});
+      queueSheetSync();
       setSyncStatus(`Attached. Pulled ${n} entries.`, 'ok');
     } else {
       console.log('[sync] Creating new sheet…');
@@ -1106,7 +1108,7 @@ async function actionConnect() {
       await pullProfileAndGoalFromSheet();
       await pullEntriesFromSheet();
       renderSyncUI();
-      syncUnsyncedEntries().catch(() => {});
+      queueSheetSync();
       // Push current profile/goal so a freshly created sheet has the values on first connect.
       pushProfileAndGoalToSheet().catch(() => {});
       setSyncStatus('Connected.', 'ok');
@@ -1175,7 +1177,7 @@ function initOnLoad() {
     await pullProfileAndGoalFromSheet();
     await pullEntriesFromSheet();
     renderSyncUI();
-    syncUnsyncedEntries().catch(() => {});
+    queueSheetSync();
   })().catch((err) => {
     console.warn('[sync] init failed:', err.message);
     if (hadCachedToken) {

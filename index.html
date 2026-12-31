@@ -125,6 +125,7 @@ e.g. * I run at ~5:30/km pace
         </button>
       </div>
       <div class="progress-range-chips" id="progress-range-chips">
+        <button class="range-chip" data-range="-1" type="button" hidden>Since back</button>
         <button class="range-chip" data-range="7" type="button">7d</button>
         <button class="range-chip is-active" data-range="30" type="button">30d</button>
         <button class="range-chip" data-range="90" type="button">90d</button>
@@ -185,11 +186,12 @@ e.g. * I run at ~5:30/km pace
         <p>Nothing logged yet for this day.</p>
       </div>
       <div id="calories-total" class="calories-total" hidden></div>
+      <p id="days-logged" class="days-logged" hidden></p>
     </section>
   </main>
 
   <footer class="app-footer">
-    <span class="brand-version" aria-label="App version">v1.8.4</span>
+    <span class="brand-version" aria-label="App version">v1.9.0</span>
     <span class="footer-note">offline-ready</span>
   </footer>
 
