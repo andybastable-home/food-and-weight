@@ -144,7 +144,7 @@ const TYPES = {
     multiline: true,
     hasTimeCategory: true,
     isCollapsible: true,
-    formatDisplay: (e) => e.text,
+    formatDisplay: (e) => (e.calorieSource === 'special' ? `🚫 ${e.text}` : e.text),
   },
   weight: {
     label: 'Weight',
@@ -1663,9 +1663,9 @@ function renderEntryForm() {
   if (currentTab === 'food' && !prefill) {
     const specialBtn = document.createElement('button');
     specialBtn.type = 'button';
-    specialBtn.className = 'btn btn-ghost';
-    specialBtn.textContent = 'Special meal';
-    specialBtn.style.width = '100%';
+    specialBtn.className = 'btn btn-ghost btn-special';
+    specialBtn.textContent = '🚫';
+    specialBtn.setAttribute('aria-label', 'Special meal');
     specialBtn.addEventListener('click', async () => {
       specialBtn.disabled = true;
       const selected = form.querySelector('input[name="timeCategory"]:checked');
@@ -1752,12 +1752,6 @@ function buildEntryRow(entry) {
 
   if (isNeutralMeal(entry)) {
     // No calories and no ✨: there is nothing to estimate.
-    if (entry.calorieSource === 'special' && entry.text !== SPECIAL_DEFAULT_TEXT) {
-      const tag = document.createElement('span');
-      tag.className = 'entry-calories';
-      tag.textContent = 'special';
-      row.append(tag);
-    }
   } else if ((entry.type === 'food' || entry.type === 'workout') && entry.calories) {
     const cal = document.createElement('span');
     cal.className = 'entry-calories';

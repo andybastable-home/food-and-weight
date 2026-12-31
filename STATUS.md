@@ -1,7 +1,7 @@
 # Status
 
 ## Current state
-**v1.8.1 — special meals** (fresh-start plan phase 1, `.plans/fresh-start/`). the **Log Food** form has a **Special meal** button; the whole day then has a balance of zero in every average, chart and verdict.
+**v1.8.2 — special meals** (fresh-start plan phase 1, `.plans/fresh-start/`). the **Log Food** form has a **🚫** (special meal) button beside Save, and special entries show 🚫; the whole day then has a balance of zero in every average, chart and verdict.
 - **Check on the Pixel:** log one, see the tile and the row; next day, Progress charts and the sheet round trip (`calorie_source = special`).
 
 **v1.7.0.** Gemini 503 resilience + photo safety net:

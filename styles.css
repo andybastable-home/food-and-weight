@@ -416,6 +416,9 @@ body {
 }
 
 .entry-form > .btn { flex: 1 1 auto; }
+/* Save and the special-meal button share a row 4:1. */
+.entry-form > .btn-primary { flex: 4 1 0; }
+.entry-form > .btn-special { flex: 1 1 0; }
 
 .measurements-forms { display: flex; flex-direction: column; gap: var(--space-5); }
 .measurement-form { display: flex; flex-direction: column; gap: var(--space-2); }
