@@ -4,7 +4,7 @@
 **v1.8.2 — special meals** (fresh-start plan phase 1, `.plans/fresh-start/`). the **Log Food** form has a **🚫** (special meal) button beside Save, and special entries show 🚫; the whole day then has a balance of zero in every average, chart and verdict.
 - **Check on the Pixel:** log one, see the tile and the row; next day, Progress charts and the sheet round trip (`calorie_source = special`).
 
-**v1.8.3 — Gemini can't hang** (fresh-start phase 2). ✨ finishes within 20 s and falls back once to a second model on its own, saying so ("via …"). Models: photos 3.6 Flash then 3.5 Flash-Lite, text and activity the reverse.
+**v1.8.4 — Gemini can't hang** (fresh-start phase 2). ✨ finishes within 20 s and falls back once to a second model on its own, saying so ("via …"). Models: photos 3.6 Flash then 3.5 Flash-Lite, text and activity the reverse.
 - **Open (R9):** photo model order is provisional until compared on a few real meal photos.
 
 **v1.7.0.** Photo safety net:

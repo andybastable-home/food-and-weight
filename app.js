@@ -659,7 +659,7 @@ async function fileToResizedJpegBase64(file, maxEdge = 1024, quality = 0.85) {
 
 // Models in the order they're tried. The photo order is provisional until the two
 // have been compared on real meal photos (R9 in .plans/fresh-start/DESIGN.html).
-const GEMINI_FLASH = { id: 'gemini-3.6-flash', name: '3.6 Flash', thinking: 'LOW' };
+const GEMINI_FLASH = { id: 'gemini-3.6-flash', name: '3.6 Flash', thinking: 'MEDIUM' };
 const GEMINI_LITE = { id: 'gemini-3.5-flash-lite', name: '3.5 Flash-Lite', thinking: 'MINIMAL' };
 const PHOTO_MODELS = [GEMINI_FLASH, GEMINI_LITE];
 const TEXT_MODELS = [GEMINI_LITE, GEMINI_FLASH];
