@@ -4,9 +4,11 @@
 **v1.8.2 — special meals** (fresh-start plan phase 1, `.plans/fresh-start/`). the **Log Food** form has a **🚫** (special meal) button beside Save, and special entries show 🚫; the whole day then has a balance of zero in every average, chart and verdict.
 - **Check on the Pixel:** log one, see the tile and the row; next day, Progress charts and the sheet round trip (`calorie_source = special`).
 
-**v1.7.0.** Gemini 503 resilience + photo safety net:
+**v1.8.3 — Gemini can't hang** (fresh-start phase 2). ✨ finishes within 20 s and falls back once to a second model on its own, saying so ("via …"). Models: photos 3.6 Flash then 3.5 Flash-Lite, text and activity the reverse.
+- **Open (R9):** photo model order is provisional until compared on a few real meal photos.
+
+**v1.7.0.** Photo safety net:
 - **Photo → Google Photos.** Capturing a food photo now best-effort uploads it to Google Photos (new `photoslibrary.appendonly` scope on the shared project) so the original survives an AI outage and can be reused in an LLM chat. Status shown under the thumbnail. **Andy must reconnect once in Settings** to mint a token carrying the new scope (a 401/403 status message prompts this).
-- **503 fall-back.** Photo estimates hit `gemini-3.5-flash`, which can be overloaded for sustained stretches (80+ 503s on 2026-06-24). On a 5xx the estimator now offers an explicit one-tap **"Try with Gemini 2.5"** (no silent model switch); the result is tagged "(via 2.5)".
 - **Watch on next phone test:** confirm the Photos upload actually works over CORS from the installed PWA — if the upload/batchCreate endpoints reject the browser request, we need a fallback (Web Share / download).
 
 **v1.4.0.** Latest: **pending (planned-ahead) entries** — picking a future-on-today time-category pill makes a food/activity entry a tentative plan (button reads "Plan"); it stays local, never syncs, and is excluded from all real totals/history/frequents until **Confirm** promotes it to a real entry (via the prefilled form). Ring shows a faded arc for planned food; "calories to play with" nets planned food/activity. Bundled in: retuned category boundaries (Breakfast 04–09, Morning 09–12, Dinner 17–19, Evening 19–04).

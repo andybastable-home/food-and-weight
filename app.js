@@ -657,37 +657,69 @@ async function fileToResizedJpegBase64(file, maxEdge = 1024, quality = 0.85) {
   return out.slice(out.indexOf(',') + 1);
 }
 
-// Single Gemini call. Returns { calories, title, confidence, reasoning } regardless
-// of whether the model replies with the array schema or (defensively) an object.
-async function geminiGenerate(apiKey, model, parts) {
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: 'application/json' } }),
-  });
-  if (!res.ok) {
-    if (res.status >= 500) {
-      // 503 ServiceUnavailable = the model is overloaded on Google's side; it can
-      // stay down for a sustained stretch (retries don't help). Flag it so the caller
-      // can offer an explicit fall back to a calmer model.
-      const e = new Error('Gemini is busy right now — please try again in a moment.');
-      e.modelBusy = true;
-      throw e;
+// Models in the order they're tried. The photo order is provisional until the two
+// have been compared on real meal photos (R9 in .plans/fresh-start/DESIGN.html).
+const GEMINI_FLASH = { id: 'gemini-3.6-flash', name: '3.6 Flash', thinking: 'LOW' };
+const GEMINI_LITE = { id: 'gemini-3.5-flash-lite', name: '3.5 Flash-Lite', thinking: 'MINIMAL' };
+const PHOTO_MODELS = [GEMINI_FLASH, GEMINI_LITE];
+const TEXT_MODELS = [GEMINI_LITE, GEMINI_FLASH];
+
+// One estimate never takes longer than this, fallback included. The first model
+// gets a slice of it so a stalled call still leaves time for the second.
+const GEMINI_TOTAL_MS = 20000;
+const GEMINI_FIRST_MS = 12000;
+
+// One request to one model. Errors flagged `tryNext` are worth a second model.
+async function geminiCall(apiKey, model, parts, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const fail = (message, tryNext) => Object.assign(new Error(message), { tryNext });
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model.id}:generateContent?key=${apiKey}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts }],
+        generationConfig: { responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: model.thinking } },
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      if (res.status >= 500) throw fail('Gemini is busy right now — please try again in a moment.', true);
+      if (res.status === 429) throw fail('AI quota reached — please try again later.', true);
+      if (res.status === 404) throw fail('That Gemini model is no longer available.', true);
+      if (res.status === 403) throw fail('AI quota reached — please try again later.', false);
+      throw fail('Request failed — check your API key or connection.', false);
     }
-    if (res.status === 429 || res.status === 403) throw new Error('AI quota reached — please try again later.');
-    throw new Error('Request failed — check your API key or connection.');
+    const data = await res.json();
+    const out = JSON.parse(data.candidates?.[0]?.content?.parts?.[0]?.text);
+    const [calories, title, confidence, reasoning] = Array.isArray(out)
+      ? out
+      : [out.calories, out.title, out.confidence, out.reasoning]; // tolerate object form at this API boundary
+    return { calories, title, confidence, reasoning };
+  } catch (err) {
+    if (err.tryNext !== undefined) throw err;
+    if (controller.signal.aborted) throw fail('Gemini took too long — please try again.', true);
+    if (err instanceof TypeError) throw fail("Couldn't reach Gemini — check your connection.", true);
+    throw fail("Gemini's answer couldn't be read — please try again.", true);
+  } finally {
+    clearTimeout(timer);
   }
-  const data = await res.json();
-  const raw = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!raw) throw new Error('Empty response from Gemini');
-  const out = JSON.parse(raw);
-  const [calories, title, confidence, reasoning] = Array.isArray(out)
-    ? out
-    : [out.calories, out.title, out.confidence, out.reasoning]; // tolerate object form at this API boundary
-  return { calories, title, confidence, reasoning };
 }
 
-async function requestGeminiEstimation(inputText, photoBase64, modelOverride) {
+// Returns { calories, title, confidence, reasoning, via }. `via` names the second
+// model when it was the one that answered, and is empty otherwise.
+async function geminiGenerate(apiKey, [first, second], parts) {
+  const deadline = Date.now() + GEMINI_TOTAL_MS;
+  try {
+    return { ...(await geminiCall(apiKey, first, parts, GEMINI_FIRST_MS)), via: '' };
+  } catch (err) {
+    if (!err.tryNext) throw err;
+    return { ...(await geminiCall(apiKey, second, parts, deadline - Date.now())), via: second.name };
+  }
+}
+
+async function requestGeminiEstimation(inputText, photoBase64) {
   const apiKey = (localStorage.getItem('fw_gemini_key') || '').trim();
   const contextText = (localStorage.getItem('fw_gemini_context') || '').trim();
 
@@ -698,8 +730,7 @@ async function requestGeminiEstimation(inputText, photoBase64, modelOverride) {
   const parts = [{ text: prompt }];
   if (photoBase64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: photoBase64 } });
 
-  const model = modelOverride || (photoBase64 ? 'gemini-3.5-flash' : 'gemini-2.5-flash');
-  return geminiGenerate(apiKey, model, parts);
+  return geminiGenerate(apiKey, photoBase64 ? PHOTO_MODELS : TEXT_MODELS, parts);
 }
 
 async function requestWorkoutEstimation(inputText, effort) {
@@ -726,7 +757,7 @@ async function requestWorkoutEstimation(inputText, effort) {
 
   const prompt = `You are an exercise calorie estimator helping with weight loss. Give your best central, most-likely estimate of calories burned — do not deliberately bias the number high or low; an unbiased estimate is more useful than a cautious one. The user is a ${age}yo ${sex}, ${height}cm, ${weight}kg of reasonable fitness.\n\n[PERSONAL FITNESS PROFILE]\n${fitnessContext || 'No personal profile set.'}\n\n[ACTIVITY]\n${inputText}\n\n[EFFORT]\nUser-reported effort: ${effortKey} — ${effortLine}\nUse this to calibrate intensity (heart-rate zone, work-to-rest ratio) but interpret it as exertion, not pace. Crucial for walking: low effort does NOT mean a slow stroll. A fit adult walks briskly (~5-6 km/h) at low effort while still conversational, so use a brisk-walk MET (~3.8-4.3) — not a casual-stroll MET (~2.5-3.0) — unless the input explicitly says slow, gentle, or leisurely.\n\nRespond with a JSON array matching this exact schema:\n[\n  <number_calories_burned>,\n  "<emoji> <string_short_title>",\n  "<confidence_one_of: Excellent|Moderate|Low>",\n  "<reasoning_max_25_words_focus_only_on_raw_MET_values_durations_and_biometrics_no_methodology_filler>"\n]\n\nExample: [286, "🚶 Brisk Walk", "Excellent", "40 min brisk walk ~5.5 km/h (4.0 METs), 102 kg, low effort but not slow."]`;
 
-  return geminiGenerate(apiKey, 'gemini-2.5-flash', [{ text: prompt }]);
+  return geminiGenerate(apiKey, TEXT_MODELS, [{ text: prompt }]);
 }
 
 // ------------------------------------------------------------------
@@ -1447,14 +1478,12 @@ function renderEntryForm() {
     aiBtn.className = 'ai-button';
     aiBtn.textContent = '✨';
     aiBtn.setAttribute('aria-label', 'Estimate calories with AI');
-    // Extracted so the 503 fall-back button can re-run the same flow with a forced
-    // model. modelOverride only applies to food (workout always uses 2.5-flash).
-    async function runEstimate(modelOverride) {
+    async function runEstimate() {
       const text = input.value.trim();
       aiBtn.disabled = true;
       aiBtn.textContent = '⏳';
       aiStatusLog.className = 'ai-status-log';
-      aiStatusLog.textContent = modelOverride ? 'Estimating with Gemini 2.5…' : 'Estimating…';
+      aiStatusLog.textContent = 'Estimating…';
       try {
         let result;
         if (currentTab === 'workout') {
@@ -1462,7 +1491,7 @@ function renderEntryForm() {
           const effort = effortSelected ? effortSelected.value : 'low';
           result = await requestWorkoutEstimation(text, effort);
         } else {
-          result = await requestGeminiEstimation(text, pendingPhotoBase64, modelOverride);
+          result = await requestGeminiEstimation(text, pendingPhotoBase64);
         }
         // Stash lineage on the form so submit can pick it up. The user's
         // pre-AI text is captured before we overwrite the input.
@@ -1482,21 +1511,10 @@ function renderEntryForm() {
         const cls = conf === 'Excellent' ? 'confidence-excellent'
           : conf === 'Moderate' ? 'confidence-moderate' : 'confidence-low';
         aiStatusLog.className = `ai-status-log ${cls}`;
-        aiStatusLog.textContent = `✨ Confidence: ${conf}${modelOverride ? ' (via 2.5)' : ''} — ${result.reasoning || ''}`;
+        aiStatusLog.textContent = `✨ Confidence: ${conf}${result.via ? ` (via ${result.via})` : ''} — ${result.reasoning || ''}`;
       } catch (err) {
         aiStatusLog.className = 'ai-status-log confidence-error';
         aiStatusLog.textContent = err.message.includes('No API key') ? 'Set your Gemini key in Settings first.' : err.message;
-        // A photo estimate uses 3.5-flash, which can be overloaded for a sustained
-        // stretch. Offer an explicit one-tap fall back to 2.5-flash — no silent switch.
-        if (err.modelBusy && currentTab === 'food' && pendingPhotoBase64 && !modelOverride) {
-          aiStatusLog.append(' ');
-          const tryBtn = document.createElement('button');
-          tryBtn.type = 'button';
-          tryBtn.className = 'match-chip';
-          tryBtn.textContent = 'Try with Gemini 2.5';
-          tryBtn.addEventListener('click', () => runEstimate('gemini-2.5-flash'));
-          aiStatusLog.appendChild(tryBtn);
-        }
       } finally {
         aiBtn.disabled = false;
         aiBtn.textContent = '✨';
@@ -1884,7 +1902,7 @@ function buildRetroConfirmRow(entry, aiResult) {
     : conf === 'Moderate' ? 'confidence-moderate' : 'confidence-low';
   const statusLog = document.createElement('div');
   statusLog.className = `ai-status-log ${confCls}`;
-  statusLog.textContent = `✨ Confidence: ${conf} — ${aiResult.reasoning || ''}`;
+  statusLog.textContent = `✨ Confidence: ${conf}${aiResult.via ? ` (via ${aiResult.via})` : ''} — ${aiResult.reasoning || ''}`;
 
   actions.append(cancelBtn, saveBtn);
   li.append(titleInput, calInput, statusLog, actions);
