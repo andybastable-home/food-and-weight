@@ -27,3 +27,7 @@ Opening PRs here needs gh to be on the andybastable-home account. With andybasta
 A special meal is never a pending plan, even with a later time of day, so marking dinner at lunch settles the day at once.
 
 Andy was happy for Claude to test with a throwaway headless Chrome driven from a node script over the DevTools protocol (no new dependencies). A fresh profile has no Sheet connection, which covers T7.
+
+## 2026-12-31 08:50, phase 2
+Google's docs confirm image input on 3.6/3.8 Flash and 3.5/3.1 Flash-Lite, and the generateContent field generationConfig.thinkingConfig.thinkingLevel. 3.1 Flash-Lite shuts down 2027-05-07. Free-tier limits are only shown in AI Studio. Not confirmed: thinking level together with responseMimeType (no real API call made yet).
+R9 stays open. Provisional order is in PHOTO_MODELS / TEXT_MODELS in app.js.

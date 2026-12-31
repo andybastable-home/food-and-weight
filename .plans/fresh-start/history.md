@@ -26,3 +26,8 @@ Committed directly to main at Andy's request (no PR).
 
 ## 2026-12-30 13:15, design change
 - Andy: a special meal is a way of logging food, not a top-level action. Moved the button into the Log Food form and removed the separate special form (v1.8.1). DESIGN updated.
+
+## 2026-12-31 08:50, phase 2: A Gemini call that can't hang
+PR: https://github.com/andybastable-home/food-and-weight/pull/2
+- 20 s limit with one automatic fallback, new model list, removed the "Try with Gemini 2.5" button. v1.8.3.
+- Tested with a faked network only.
