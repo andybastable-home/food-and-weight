@@ -49,6 +49,12 @@ db.version(3).stores({
   });
 });
 
+// Photos waiting for their estimate, one per 'waiting' meal. Local only.
+db.version(4).stores({
+  entries: '++id, &uuid, type, timestamp',
+  photoQueue: '&uuid',
+});
+
 // Sheet format version this build knows how to read/write.
 const SHEET_SCHEMA_VERSION = 5;
 
@@ -144,7 +150,8 @@ const TYPES = {
     multiline: true,
     hasTimeCategory: true,
     isCollapsible: true,
-    formatDisplay: (e) => (e.calorieSource === 'special' ? `🚫 ${e.text}` : e.text),
+    formatDisplay: (e) => (e.calorieSource === 'special' ? `🚫 ${e.text}`
+      : e.calorieSource === 'waiting' ? `📷 ${e.text}` : e.text),
   },
   weight: {
     label: 'Weight',
@@ -319,6 +326,7 @@ function isFutureCategory(date, category) {
 // through these helpers.
 const NEUTRAL_SOURCES = ['special', 'waiting'];
 const SPECIAL_DEFAULT_TEXT = 'Special meal';
+const PHOTO_DEFAULT_TEXT = 'Photo meal';
 
 function isNeutralMeal(e) {
   return e.type === 'food' && !e.pending && NEUTRAL_SOURCES.includes(e.calorieSource);
@@ -336,6 +344,43 @@ function isUsableDay(d) {
 // Positive = deficit.
 function dayDeficit(d) {
   return d.neutral ? 0 : d.targetKcal + d.workoutKcal - d.foodKcal;
+}
+
+// ------------------------------------------------------------------
+// Coming back
+// ------------------------------------------------------------------
+// A day is logged when it has a real food entry. A gap is this many days without one.
+const GAP_DAYS = 3;
+const EMPTY_DEFAULT_TEXT = 'Nothing logged yet for this day.';
+const EMPTY_RETURN_TEXT = 'Good to see you. Today is a fresh page.';
+
+// Start-of-day times of every logged day, oldest first.
+async function loadLoggedDays() {
+  const food = await db.entries.where('type').equals('food').and(e => !e.pending).toArray();
+  return [...new Set(food.map(e => startOfDay(e.timestamp).getTime()))].sort((a, b) => a - b);
+}
+
+// The first logged day after the most recent gap, or null if there's been none.
+function findComebackDay(loggedDays) {
+  for (let i = loggedDays.length - 1; i > 0; i--) {
+    if (Math.round((loggedDays[i] - loggedDays[i - 1]) / DAY_MS) > GAP_DAYS) return loggedDays[i];
+  }
+  return null;
+}
+
+// Today's food view only: days logged out of the last seven, or a welcome after a
+// gap. Neither ever counts what was missed.
+async function renderComeback() {
+  const onTodayFood = currentTab === 'food' && isSameDay(currentDate, new Date());
+  const logged = onTodayFood ? await loadLoggedDays() : [];
+  const today = startOfDay(new Date());
+  const since = addDays(today, -6).getTime();
+  const count = logged.filter(t => t >= since && t <= today.getTime()).length;
+  const returning = logged.length > 0 && logged[logged.length - 1] < addDays(today, -GAP_DAYS).getTime();
+
+  els.daysLogged.textContent = `${count} of the last 7 days logged`;
+  els.daysLogged.hidden = count === 0;
+  els.empty.querySelector('p').textContent = returning ? EMPTY_RETURN_TEXT : EMPTY_DEFAULT_TEXT;
 }
 
 // ------------------------------------------------------------------
@@ -365,6 +410,7 @@ const els = {
   list: document.getElementById('entries-list'),
   empty: document.getElementById('empty-state'),
   calTotal: document.getElementById('calories-total'),
+  daysLogged: document.getElementById('days-logged'),
   contextOverlay: document.getElementById('context-overlay'),
   contextOverlayTitle: document.getElementById('context-overlay-title'),
   contextInput: document.getElementById('context-input'),
@@ -387,6 +433,37 @@ async function syncUnsyncedEntries() {
     console.log('[app] Historical sync complete');
   } catch (err) {
     console.warn('[app] syncUnsyncedEntries failed:', err.message);
+  }
+}
+
+// All background sheet writes run one at a time, so a row is appended before it
+// is updated and never appended twice. The time limit stops one hung request
+// from holding up everything behind it.
+const SHEET_TASK_LIMIT_MS = 30000;
+let sheetChain = Promise.resolve();
+
+function queueSheetSync(task = async () => {
+  await syncUnsyncedEntries();
+  await flushDirtyEntries();
+}) {
+  sheetChain = sheetChain.then(async () => {
+    if (typeof getSheetId !== 'function' || !getSheetId() || !navigator.onLine) return;
+    let timer;
+    const limit = new Promise((resolve) => { timer = setTimeout(resolve, SHEET_TASK_LIMIT_MS); });
+    await Promise.race([task(), limit]).finally(() => clearTimeout(timer));
+  }).catch((err) => console.warn('[app] sheet sync failed:', err.message));
+  return sheetChain;
+}
+
+// Edits not yet in the sheet carry `dirty` (the time of the edit). The pull
+// leaves those rows alone, so an offline change isn't overwritten.
+async function flushDirtyEntries() {
+  const dirty = await db.entries.filter(e => !!e.dirty && e.synced === true).toArray();
+  for (const entry of dirty) {
+    if (!await updateEntryInSheet(entry)) continue;
+    await db.entries.where(':id').equals(entry.id).modify((e) => {
+      if (e.dirty === entry.dirty) delete e.dirty;
+    });
   }
 }
 
@@ -418,7 +495,8 @@ async function handleAdd(type, formData) {
   const entry = { type, uuid: crypto.randomUUID() };
 
   if (config.inputKind === 'text') {
-    const text = (formData.text || '').trim() || (formData.special ? SPECIAL_DEFAULT_TEXT : '');
+    const text = (formData.text || '').trim()
+      || (formData.special ? SPECIAL_DEFAULT_TEXT : formData.photo ? PHOTO_DEFAULT_TEXT : '');
     if (!text) return false;
     entry.text = text;
     // Raw input = what the user originally typed, before AI canonicalisation.
@@ -450,11 +528,15 @@ async function handleAdd(type, formData) {
     // an existing plan (confirmPlan) always lands a real entry, even if its
     // category hasn't arrived yet.
     // A special meal is never a plan: marking dinner early settles the day now.
-    entry.pending = (!formData.confirmPlan && !formData.special
+    entry.pending = (!formData.confirmPlan && !formData.special && !formData.photo
       && isFutureCategory(currentDate, entry.timeCategory)) || undefined;
   }
 
   if (formData.special) entry.calorieSource = 'special';
+  if (formData.photo) {
+    entry.calorieSource = 'waiting';
+    entry.rawInput = (formData.text || '').trim();
+  }
 
   if ((type === 'food' || type === 'workout') && formData.calories) {
     const calories = parseFloat(formData.calories);
@@ -490,26 +572,27 @@ async function handleAdd(type, formData) {
     entry.effort = formData.effort || 'low';
   }
 
-  const id = await db.entries.add(entry);
+  await db.transaction('rw', db.entries, db.photoQueue, async () => {
+    await db.entries.add(entry);
+    if (formData.photo) {
+      await db.photoQueue.add({ uuid: entry.uuid, photo: formData.photo, note: entry.rawInput, attempts: 0 });
+    }
+  });
   if (type === 'food') rebuildFrequentFoods();
   if (type === 'workout') rebuildFrequentWorkouts();
-  const savedEntry = { ...entry, id };
-  if (!entry.pending && typeof syncEntriesToSheet === 'function') {
-    syncEntriesToSheet([savedEntry])
-      .then(() => db.entries.update(id, { synced: true }))
-      .catch(() => {});
-  }
+  if (!entry.pending) queueSheetSync();
   isFormOpen = false;
   await refreshList();
-  return true;
+  return entry.uuid;
 }
 
 async function confirmAndDelete(id) {
   const entry = await db.entries.get(id);
   await db.entries.delete(id);
   confirmingDeleteId = null;
-  if (entry?.uuid && typeof deleteEntryFromSheet === 'function') {
-    deleteEntryFromSheet(entry.uuid).catch(() => {});
+  if (entry?.uuid) {
+    await db.photoQueue.delete(entry.uuid);
+    queueSheetSync(() => deleteEntryFromSheet(entry.uuid));
   }
   await refreshList();
 }
@@ -525,21 +608,15 @@ async function createDayContext(text) {
   };
   const id = await db.entries.add(entry);
   dayContext = { ...entry, id };
-  if (typeof syncEntriesToSheet === 'function') {
-    syncEntriesToSheet([dayContext])
-      .then(() => db.entries.update(id, { synced: true }))
-      .catch(() => {});
-  }
+  queueSheetSync();
   renderDayContextLabel();
 }
 
 async function updateDayContext(text) {
   if (!dayContext) return;
-  await db.entries.update(dayContext.id, { text, rawInput: text, synced: 0 });
+  await db.entries.update(dayContext.id, { text, rawInput: text, dirty: Date.now() });
   dayContext = { ...dayContext, text, rawInput: text };
-  if (typeof updateEntryInSheet === 'function') {
-    updateEntryInSheet(dayContext).catch(() => {});
-  }
+  queueSheetSync();
   renderDayContextLabel();
 }
 
@@ -548,9 +625,7 @@ async function deleteDayContext() {
   const { id, uuid } = dayContext;
   await db.entries.delete(id);
   dayContext = null;
-  if (uuid && typeof deleteEntryFromSheet === 'function') {
-    deleteEntryFromSheet(uuid).catch(() => {});
-  }
+  if (uuid) queueSheetSync(() => deleteEntryFromSheet(uuid));
   renderDayContextLabel();
 }
 
@@ -758,6 +833,103 @@ async function requestWorkoutEstimation(inputText, effort) {
   const prompt = `You are an exercise calorie estimator helping with weight loss. Give your best central, most-likely estimate of calories burned — do not deliberately bias the number high or low; an unbiased estimate is more useful than a cautious one. The user is a ${age}yo ${sex}, ${height}cm, ${weight}kg of reasonable fitness.\n\n[PERSONAL FITNESS PROFILE]\n${fitnessContext || 'No personal profile set.'}\n\n[ACTIVITY]\n${inputText}\n\n[EFFORT]\nUser-reported effort: ${effortKey} — ${effortLine}\nUse this to calibrate intensity (heart-rate zone, work-to-rest ratio) but interpret it as exertion, not pace. Crucial for walking: low effort does NOT mean a slow stroll. A fit adult walks briskly (~5-6 km/h) at low effort while still conversational, so use a brisk-walk MET (~3.8-4.3) — not a casual-stroll MET (~2.5-3.0) — unless the input explicitly says slow, gentle, or leisurely.\n\nRespond with a JSON array matching this exact schema:\n[\n  <number_calories_burned>,\n  "<emoji> <string_short_title>",\n  "<confidence_one_of: Excellent|Moderate|Low>",\n  "<reasoning_max_25_words_focus_only_on_raw_MET_values_durations_and_biometrics_no_methodology_filler>"\n]\n\nExample: [286, "🚶 Brisk Walk", "Excellent", "40 min brisk walk ~5.5 km/h (4.0 METs), 102 kg, low effort but not slow."]`;
 
   return geminiGenerate(apiKey, TEXT_MODELS, [{ text: prompt }]);
+}
+
+// ------------------------------------------------------------------
+// Photo queue
+// ------------------------------------------------------------------
+// A snapped meal is saved first; its number is filled in here, now or on a later
+// open. Android can freeze the page mid-request, so each attempt is recorded
+// before it starts.
+const PHOTO_MAX_ATTEMPTS = 5;
+const PHOTO_RETRY_GAP_MS = 60000;
+let photoQueueRunning = false;
+let photoRetryTimer = null;
+const photoNotes = new Map(); // uuid → Google Photos warning, this session only
+
+// `force` skips the gap between attempts, for when the connection returns.
+async function processPhotoQueue({ force = false } = {}) {
+  if (photoQueueRunning) return;
+  photoQueueRunning = true;
+  let retryLater = false;
+  try {
+    for (const item of await db.photoQueue.toArray()) {
+      const entry = await db.entries.where('uuid').equals(item.uuid).first();
+      if (!entry || entry.calorieSource !== 'waiting') {
+        await db.photoQueue.delete(item.uuid);
+        continue;
+      }
+      if (item.attempts >= PHOTO_MAX_ATTEMPTS) continue;
+      if (!navigator.onLine || !(localStorage.getItem('fw_gemini_key') || '').trim()) continue;
+      if (!force && Date.now() - (item.lastAttemptAt || 0) < PHOTO_RETRY_GAP_MS) {
+        retryLater = true;
+        continue;
+      }
+      await db.photoQueue.update(item.uuid, { attempts: item.attempts + 1, lastAttemptAt: Date.now() });
+      try {
+        const result = await requestGeminiEstimation(item.note, item.photo);
+        if (!(Number(result.calories) > 0)) throw new Error('no calories in answer');
+        await settlePhotoMeal(item.uuid, result);
+      } catch (err) {
+        console.warn('[app] photo estimate failed:', err.message);
+        // Losing the connection isn't the photo's fault, so don't count it.
+        if (!navigator.onLine) await db.photoQueue.update(item.uuid, { attempts: item.attempts });
+        else if (item.attempts + 1 < PHOTO_MAX_ATTEMPTS) retryLater = true;
+        else refreshAfterBackgroundChange();
+      }
+    }
+  } finally {
+    photoQueueRunning = false;
+    clearTimeout(photoRetryTimer);
+    if (retryLater) photoRetryTimer = setTimeout(processPhotoQueue, PHOTO_RETRY_GAP_MS);
+  }
+  // Pick up anything snapped while this pass was running.
+  if (await db.photoQueue.filter(i => !i.attempts).count()
+    && navigator.onLine && (localStorage.getItem('fw_gemini_key') || '').trim()) {
+    processPhotoQueue();
+  }
+}
+
+// The meal may have been edited or deleted while Gemini was thinking.
+async function settlePhotoMeal(uuid, result) {
+  const settled = await db.transaction('rw', db.entries, db.photoQueue, async () => {
+    const entry = await db.entries.where('uuid').equals(uuid).first();
+    await db.photoQueue.delete(uuid);
+    if (!entry || entry.calorieSource !== 'waiting') return false;
+    const reasoning = result.reasoning || '';
+    await db.entries.update(entry.id, {
+      text: result.title || entry.text,
+      calories: Number(result.calories),
+      calorieSource: 'gemini',
+      aiSuggestedTitle: result.title || '',
+      aiSuggestedCalories: Number(result.calories),
+      calorieConfidence: mapConfidence(result.confidence),
+      aiReasoning: result.via ? `${reasoning} (via ${result.via})` : reasoning,
+      dirty: Date.now(),
+    });
+    return true;
+  });
+  if (!settled) return;
+  rebuildFrequentFoods();
+  queueSheetSync();
+  refreshAfterBackgroundChange();
+}
+
+// Redraw without wiping something half-typed.
+function refreshAfterBackgroundChange() {
+  if (currentTab === 'measurements' || els.list.querySelector('.edit-input')) return;
+  refreshList();
+}
+
+async function keepAsSpecialMeal(entry) {
+  await db.entries.update(entry.id, {
+    calorieSource: 'special',
+    text: entry.text === PHOTO_DEFAULT_TEXT ? SPECIAL_DEFAULT_TEXT : entry.text,
+    dirty: Date.now(),
+  });
+  await db.photoQueue.delete(entry.uuid);
+  queueSheetSync();
+  await refreshList();
 }
 
 // ------------------------------------------------------------------
@@ -985,6 +1157,7 @@ async function buildAnalysisDump() {
     `# fitness_context: ${clean(localStorage.getItem('fw_gemini_fitness_context')) || '(none)'}`,
     `# entries: ${all.length} rows, ${range}`,
     `# cal_src=special: special meal with no calories; that whole day counts as balance zero`,
+    `# cal_src=waiting: photo meal not yet estimated; counts the same way`,
     `# format: TSV; maintenance target = BMR(Mifflin) x multiplier from 7-day trailing weight, logged activity adds on top`,
     '',
   ].join('\n');
@@ -1403,76 +1576,6 @@ function renderEntryForm() {
     if (prefill && prefill.calories != null) caloriesInput.value = prefill.calories;
     caloriesWrap.appendChild(caloriesInput);
 
-    // Transient photo for AI food estimation — lives only in this closure, never
-    // persisted; resets on every re-render (including post-submit).
-    let pendingPhotoBase64 = null;
-    let photoPreview = null;
-    if (currentTab === 'food') {
-      const cameraBtn = document.createElement('button');
-      cameraBtn.type = 'button';
-      cameraBtn.className = 'camera-button';
-      cameraBtn.textContent = '📷';
-      cameraBtn.setAttribute('aria-label', 'Add a food photo');
-
-      const fileInput = document.createElement('input');
-      fileInput.type = 'file';
-      fileInput.accept = 'image/*';
-      fileInput.capture = 'environment';
-      fileInput.hidden = true;
-
-      photoPreview = document.createElement('div');
-      photoPreview.className = 'photo-preview hidden';
-      const thumb = document.createElement('img');
-      thumb.className = 'photo-preview-thumb';
-      thumb.alt = 'Food photo';
-      const removeBtn = document.createElement('button');
-      removeBtn.type = 'button';
-      removeBtn.className = 'photo-preview-remove';
-      removeBtn.textContent = '×';
-      removeBtn.setAttribute('aria-label', 'Remove photo');
-      const photoSaveStatus = document.createElement('span');
-      photoSaveStatus.className = 'photo-save-status';
-      photoSaveStatus.style.cssText = 'display:block;font-size:0.75rem;opacity:0.75;margin-top:2px;';
-      photoPreview.append(thumb, removeBtn, photoSaveStatus);
-
-      cameraBtn.addEventListener('click', () => fileInput.click());
-      fileInput.addEventListener('change', async () => {
-        const file = fileInput.files?.[0];
-        if (!file) return;
-        try {
-          pendingPhotoBase64 = await fileToResizedJpegBase64(file);
-          thumb.src = `data:image/jpeg;base64,${pendingPhotoBase64}`;
-          photoPreview.classList.remove('hidden');
-          // Best-effort copy to Google Photos so the original survives an AI outage and
-          // can be reused in an LLM chat for a manual estimate. Fire-and-forget; the
-          // snapshot guard ignores a stale result if the photo is swapped/removed first.
-          photoSaveStatus.textContent = '☁️ Saving to Photos…';
-          const snapshot = pendingPhotoBase64;
-          uploadPhotoToGooglePhotos(snapshot, `Food log ${new Date().toLocaleString()}`)
-            .then(() => { if (pendingPhotoBase64 === snapshot) photoSaveStatus.textContent = '☁️ Saved to Photos'; })
-            .catch((err) => {
-              if (pendingPhotoBase64 !== snapshot) return;
-              const needsAuth = /\((401|403)\)/.test(err.message);
-              photoSaveStatus.textContent = needsAuth
-                ? '⚠️ Not saved — reconnect in Settings to grant Photos'
-                : '⚠️ Not saved to Photos';
-            });
-        } catch (err) {
-          aiStatusLog.className = 'ai-status-log confidence-error';
-          aiStatusLog.textContent = `Couldn't use that photo: ${err.message}`;
-        }
-      });
-      removeBtn.addEventListener('click', () => {
-        pendingPhotoBase64 = null;
-        fileInput.value = '';
-        photoPreview.classList.add('hidden');
-        photoSaveStatus.textContent = '';
-      });
-
-      caloriesWrap.appendChild(cameraBtn);
-      caloriesWrap.appendChild(fileInput);
-    }
-
     const aiBtn = document.createElement('button');
     aiBtn.type = 'button';
     aiBtn.className = 'ai-button';
@@ -1491,7 +1594,7 @@ function renderEntryForm() {
           const effort = effortSelected ? effortSelected.value : 'low';
           result = await requestWorkoutEstimation(text, effort);
         } else {
-          result = await requestGeminiEstimation(text, pendingPhotoBase64);
+          result = await requestGeminiEstimation(text);
         }
         // Stash lineage on the form so submit can pick it up. The user's
         // pre-AI text is captured before we overwrite the input.
@@ -1523,8 +1626,7 @@ function renderEntryForm() {
 
     aiBtn.addEventListener('click', () => {
       const text = input.value.trim();
-      const blocked = currentTab === 'food' ? (!text && !pendingPhotoBase64) : !text;
-      if (blocked) {
+      if (!text) {
         aiStatusLog.className = 'ai-status-log confidence-error';
         aiStatusLog.textContent = 'Enter a description first.';
         return;
@@ -1585,7 +1687,6 @@ function renderEntryForm() {
       form.appendChild(wrap);
       form.appendChild(aiStatusLog);
       form.appendChild(caloriesWrap);
-      if (photoPreview) form.appendChild(photoPreview);
       form.appendChild(chipRow);
     } else {
       // workout branch
@@ -1676,6 +1777,45 @@ function renderEntryForm() {
 
   form.appendChild(saveBtn);
 
+  // Saves the meal the moment the photo is taken, with any name and time already
+  // entered. The photo queue fills in the number.
+  if (currentTab === 'food' && !prefill) {
+    const snapBtn = document.createElement('button');
+    snapBtn.type = 'button';
+    snapBtn.className = 'btn btn-ghost btn-snap';
+    snapBtn.textContent = '📷';
+    snapBtn.setAttribute('aria-label', 'Snap a photo and save');
+
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.accept = 'image/*';
+    fileInput.capture = 'environment';
+    fileInput.hidden = true;
+
+    snapBtn.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      snapBtn.disabled = true;
+      try {
+        const photo = await fileToResizedJpegBase64(file);
+        const selected = form.querySelector('input[name="timeCategory"]:checked');
+        const uuid = await handleAdd('food', {
+          photo,
+          text: input.value,
+          timeCategory: selected ? selected.value : undefined,
+        });
+        renderEntryForm();
+        processPhotoQueue();
+        savePhotoCopy(uuid, photo);
+      } catch (err) {
+        snapBtn.disabled = false;
+        alert(`Couldn't use that photo: ${err.message}`);
+      }
+    });
+    form.append(snapBtn, fileInput);
+  }
+
   // Logs the meal with no calories, taking any name and time already entered.
   // Not offered over a prefill, which is already a specific food with a number.
   if (currentTab === 'food' && !prefill) {
@@ -1743,7 +1883,18 @@ function renderEntryForm() {
   els.formContainer.replaceChildren(form);
 }
 
-function buildEntryRow(entry) {
+// Best-effort copy to Google Photos, so the original survives an AI outage.
+function savePhotoCopy(uuid, photo) {
+  uploadPhotoToGooglePhotos(photo, `Food log ${new Date().toLocaleString()}`)
+    .catch((err) => {
+      photoNotes.set(uuid, /\((401|403)\)/.test(err.message)
+        ? '⚠️ Not saved to Photos — reconnect in Settings'
+        : '⚠️ Not saved to Photos');
+      refreshAfterBackgroundChange();
+    });
+}
+
+function buildEntryRow(entry, photoState) {
   const config = TYPES[entry.type];
   const li = document.createElement('li');
   li.className = 'entry';
@@ -1768,7 +1919,14 @@ function buildEntryRow(entry) {
   display.textContent = config.formatDisplay(entry);
   row.append(display);
 
-  if (isNeutralMeal(entry)) {
+  const gaveUp = entry.calorieSource === 'waiting'
+    && !(photoState?.attempts < PHOTO_MAX_ATTEMPTS);
+  if (entry.calorieSource === 'waiting' && !gaveUp) {
+    const status = document.createElement('span');
+    status.className = 'entry-calories';
+    status.textContent = 'working it out';
+    row.append(status);
+  } else if (isNeutralMeal(entry)) {
     // No calories and no ✨: there is nothing to estimate.
   } else if ((entry.type === 'food' || entry.type === 'workout') && entry.calories) {
     const cal = document.createElement('span');
@@ -1789,7 +1947,7 @@ function buildEntryRow(entry) {
         const result = entry.type === 'workout'
           ? await requestWorkoutEstimation(entry.text, entry.effort || 'low')
           : await requestGeminiEstimation(entry.text);
-        const newLi = buildRetroConfirmRow(entry, result);
+        const newLi = buildEditRow(entry, result);
         li.replaceWith(newLi);
       } catch (err) {
         retroBtn.textContent = '✨';
@@ -1801,6 +1959,33 @@ function buildEntryRow(entry) {
   }
 
   li.append(row);
+
+  if (photoNotes.has(entry.uuid)) {
+    const note = document.createElement('div');
+    note.className = 'entry-note';
+    note.textContent = photoNotes.get(entry.uuid);
+    li.append(note);
+  }
+
+  if (gaveUp) {
+    const note = document.createElement('div');
+    note.className = 'entry-note';
+    note.textContent = "Couldn't work this one out.";
+    const actions = document.createElement('div');
+    actions.className = 'edit-actions';
+    const typeBtn = document.createElement('button');
+    typeBtn.type = 'button';
+    typeBtn.className = 'btn btn-ghost';
+    typeBtn.textContent = 'Type a number';
+    typeBtn.addEventListener('click', () => li.replaceWith(buildEditRow(entry)));
+    const keepBtn = document.createElement('button');
+    keepBtn.type = 'button';
+    keepBtn.className = 'btn btn-ghost';
+    keepBtn.textContent = 'Keep as special';
+    keepBtn.addEventListener('click', () => keepAsSpecialMeal(entry));
+    actions.append(typeBtn, keepBtn);
+    li.append(note, actions);
+  }
   return li;
 }
 
@@ -1853,6 +2038,19 @@ function buildDeleteConfirmRow(entry) {
     actions.append(cancelBtn);
   }
 
+  if ((entry.type === 'food' || entry.type === 'workout')
+    && !entry.pending && entry.calorieSource !== 'special') {
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'btn btn-ghost';
+    editBtn.textContent = 'Edit';
+    editBtn.addEventListener('click', () => {
+      confirmingDeleteId = null;
+      li.replaceWith(buildEditRow(entry));
+    });
+    actions.append(editBtn);
+  }
+
   const deleteBtn = document.createElement('button');
   deleteBtn.type = 'button';
   deleteBtn.className = 'btn btn-danger';
@@ -1864,7 +2062,9 @@ function buildDeleteConfirmRow(entry) {
   return li;
 }
 
-function buildRetroConfirmRow(entry, aiResult) {
+// Name and calories inputs. With an aiResult it reviews a fresh estimate;
+// without one it's a plain edit.
+function buildEditRow(entry, aiResult) {
   const li = document.createElement('li');
   li.className = 'entry entry-deleting';
   li.dataset.id = String(entry.id);
@@ -1872,13 +2072,14 @@ function buildRetroConfirmRow(entry, aiResult) {
   const titleInput = document.createElement('input');
   titleInput.type = 'text';
   titleInput.className = 'edit-input';
-  titleInput.value = aiResult.title || entry.text;
+  titleInput.value = aiResult?.title || entry.text;
 
   const calInput = document.createElement('input');
   calInput.type = 'number';
   calInput.step = '1';
   calInput.className = 'edit-input edit-input-cal';
-  calInput.value = aiResult.calories;
+  calInput.placeholder = 'kcal';
+  calInput.value = aiResult ? aiResult.calories : (entry.calories ?? '');
 
   const actions = document.createElement('div');
   actions.className = 'edit-actions';
@@ -1897,25 +2098,29 @@ function buildRetroConfirmRow(entry, aiResult) {
     saveEntryUpdate(entry, titleInput.value.trim(), calInput.value, aiResult)
   );
 
-  const conf = aiResult.confidence || 'Low';
-  const confCls = conf === 'Excellent' ? 'confidence-excellent'
-    : conf === 'Moderate' ? 'confidence-moderate' : 'confidence-low';
-  const statusLog = document.createElement('div');
-  statusLog.className = `ai-status-log ${confCls}`;
-  statusLog.textContent = `✨ Confidence: ${conf}${aiResult.via ? ` (via ${aiResult.via})` : ''} — ${aiResult.reasoning || ''}`;
-
   actions.append(cancelBtn, saveBtn);
-  li.append(titleInput, calInput, statusLog, actions);
+  li.append(titleInput, calInput);
+  if (aiResult) {
+    const conf = aiResult.confidence || 'Low';
+    const confCls = conf === 'Excellent' ? 'confidence-excellent'
+      : conf === 'Moderate' ? 'confidence-moderate' : 'confidence-low';
+    const statusLog = document.createElement('div');
+    statusLog.className = `ai-status-log ${confCls}`;
+    statusLog.textContent = `✨ Confidence: ${conf}${aiResult.via ? ` (via ${aiResult.via})` : ''} — ${aiResult.reasoning || ''}`;
+    li.append(statusLog);
+  }
+  li.append(actions);
   return li;
 }
 
 async function saveEntryUpdate(entry, newText, newCalories, aiResult) {
-  const timeCategory = entry.timeCategory || getTimeCategory(entry.timestamp);
+  const calories = Number(newCalories);
   const updates = {
-    text: newText,
-    calories: Number(newCalories),
-    timeCategory,
+    text: newText || entry.text,
+    timeCategory: entry.timeCategory || getTimeCategory(entry.timestamp),
+    dirty: Date.now(),
   };
+  if (calories > 0) updates.calories = calories;
   if (aiResult) {
     // entry.text is what the user originally typed (pre-AI). Preserve as raw_input
     // unless an earlier estimation already recorded one.
@@ -1925,15 +2130,18 @@ async function saveEntryUpdate(entry, newText, newCalories, aiResult) {
     updates.calorieConfidence = mapConfidence(aiResult.confidence);
     updates.aiReasoning = aiResult.reasoning || '';
     updates.calorieSource = 'gemini';
+  } else if (calories > 0 && calories !== entry.calories && entry.calorieSource !== 'gemini') {
+    updates.calorieSource = 'user';
   }
   await db.entries.update(entry.id, updates);
-  if (typeof updateEntryInSheet === 'function') {
-    updateEntryInSheet({ ...entry, ...updates }).catch(console.warn);
-  }
+  if (updates.calories && entry.calorieSource === 'waiting') await db.photoQueue.delete(entry.uuid);
+  rebuildFrequentFoods();
+  rebuildFrequentWorkouts();
+  queueSheetSync();
   await refreshList();
 }
 
-function renderEntries(entries) {
+function renderEntries(entries, photos) {
   els.list.replaceChildren();
   if (entries.length === 0) {
     els.empty.hidden = false;
@@ -1965,21 +2173,21 @@ function renderEntries(entries) {
       els.list.appendChild(header);
 
       for (const entry of categoryEntries) {
-        const li = rowForEntry(entry);
+        const li = rowForEntry(entry, photos);
         li.classList.add(`category-${category.toLowerCase()}`);
         els.list.appendChild(li);
       }
     }
   } else {
     for (const entry of entries) {
-      els.list.appendChild(rowForEntry(entry));
+      els.list.appendChild(rowForEntry(entry, photos));
     }
   }
 }
 
-function rowForEntry(entry) {
+function rowForEntry(entry, photos) {
   if (entry.id === confirmingDeleteId) return buildDeleteConfirmRow(entry);
-  return buildEntryRow(entry);
+  return buildEntryRow(entry, photos.get(entry.uuid));
 }
 
 async function refreshList() {
@@ -1997,7 +2205,9 @@ async function refreshList() {
   } else {
     entries = await loadEntries(currentDate, currentTab);
   }
-  renderEntries(entries);
+  const photos = new Map((await db.photoQueue.toArray()).map(p => [p.uuid, p]));
+  renderEntries(entries, photos);
+  await renderComeback();
 
   if (currentTab === 'food' || currentTab === 'workout') {
     const foodDay = currentTab === 'food' ? entries : await loadEntries(currentDate, 'food');
@@ -2008,7 +2218,7 @@ async function refreshList() {
       return;
     }
     if (isNeutralDay(foodDay)) {
-      renderNeutralTotal(isToday);
+      renderNeutralTotal(isToday, foodDay.some(e => !e.pending && e.calorieSource === 'special'));
       els.calTotal.hidden = false;
       return;
     }
@@ -2100,7 +2310,7 @@ function buildCalRing(confirmedProgress, pendingProgress = 0) {
   return { wrap, inner };
 }
 
-function renderNeutralTotal(isToday) {
+function renderNeutralTotal(isToday, special) {
   els.calTotal.replaceChildren();
   els.calTotal.classList.remove('is-under', 'is-over', 'is-near');
   els.calTotal.classList.add('is-muted');
@@ -2118,7 +2328,10 @@ function renderNeutralTotal(isToday) {
   text.className = 'cal-text';
   const status = document.createElement('div');
   status.className = 'cal-detail';
-  status.textContent = `Special meal logged. ${isToday ? 'Today' : 'This day'} counts as even.`;
+  const day = isToday ? 'Today' : 'This day';
+  status.textContent = special
+    ? `Special meal logged. ${day} counts as even.`
+    : `Photo meal saved. ${day} counts as even until its number is in.`;
   text.append(status);
 
   els.calTotal.append(wrap, text);
@@ -2499,7 +2712,8 @@ function buildNetBalanceChart(days) {
   const vals = nets.filter(v => v != null);
   if (!vals.length) {
     const t = svgEl('text', { x: CHART_W / 2, y: CHART_H / 2, class: 'chart-empty', 'text-anchor': 'middle' });
-    t.textContent = 'Set your profile to see net balance';
+    t.textContent = days.some(d => d.targetKcal != null)
+      ? 'No complete days in this range yet' : 'Set your profile to see net balance';
     svg.appendChild(t);
     return fig;
   }
@@ -2584,27 +2798,13 @@ function groupDaysIntoWeeks(days, now) {
   return weeks;
 }
 
-// Sum of (target + workout - food) over days in a week (positive = deficit).
-// Neutral days add zero and are never missing. Other days without targetKcal are
-// skipped entirely. Returns { deficit, missingFoodDays }
-// where missingFoodDays counts target-known days that had zero food logged — a
-// heuristic for "I forgot to log that day" since a real fasted day is rare.
+// Sum of (target + workout - food) over the logged days in a week (positive =
+// deficit). Neutral days add zero. Days with no food are left out, so a gap never
+// reads as a huge deficit. Returns null for a week with nothing to show.
 function weeklyNetDeficitStats(weekDays) {
-  let sum = 0;
-  let usableDays = 0;
-  let missingFoodDays = 0;
-  for (const d of weekDays) {
-    if (d.neutral) {
-      usableDays++;
-      continue;
-    }
-    if (d.targetKcal == null) continue;
-    sum += d.targetKcal + d.workoutKcal - d.foodKcal;
-    usableDays++;
-    if (d.foodKcal === 0) missingFoodDays++;
-  }
-  if (usableDays === 0) return null;
-  return { deficit: sum, missingFoodDays };
+  const usable = weekDays.filter(isUsableDay);
+  if (usable.length === 0) return null;
+  return { deficit: usable.reduce((sum, d) => sum + dayDeficit(d), 0) };
 }
 
 // Weekly outlook: a forward-looking weight-loss rate (kg/wk) read two ways, framed
@@ -2764,12 +2964,7 @@ function buildWeeklyDeficitChart(weeks) {
   const { fig, svg } = makeChartWrap('Weekly Deficit (kcal)');
 
   const bars = weeks.map(w => {
-    const stats = weeklyNetDeficitStats(w.days);
-    // Past weeks with 2+ unlogged days are dropped — they show wildly inflated
-    // deficits because target credit applies even when food wasn't logged.
-    // The current week is always rendered (it's incomplete by definition).
-    let deficit = stats?.deficit ?? null;
-    if (stats && !w.isCurrent && stats.missingFoodDays >= 2) deficit = null;
+    const deficit = weeklyNetDeficitStats(w.days)?.deficit ?? null;
     return { label: w.weekStart, isCurrent: w.isCurrent, deficit };
   });
   const vals = bars.map(b => b.deficit).filter(v => v != null);
@@ -2829,7 +3024,26 @@ function buildWeeklyDeficitChart(weeks) {
   return fig;
 }
 
+const RANGE_SINCE_BACK = -1;
 let currentProgressRange = 30;
+let rangeChosen = false;
+
+// Offers the range when there's been a gap, and starts on it while the gap is
+// recent enough to show in the 30-day view.
+async function refreshRangeChips() {
+  const chipRow = document.getElementById('progress-range-chips');
+  const back = findComebackDay(await loadLoggedDays());
+  chipRow.querySelector(`[data-range="${RANGE_SINCE_BACK}"]`).hidden = back == null;
+  if (!rangeChosen) {
+    // Under three days of it would be a near-empty chart; past 30, old news.
+    const recent = back != null && back <= addDays(new Date(), -2).getTime()
+      && back > addDays(new Date(), -30).getTime();
+    currentProgressRange = recent ? RANGE_SINCE_BACK : 30;
+  }
+  for (const c of chipRow.querySelectorAll('.range-chip')) {
+    c.classList.toggle('is-active', Number(c.dataset.range) === currentProgressRange);
+  }
+}
 
 async function renderProgress() {
   const chartsEl = document.getElementById('progress-charts');
@@ -2842,7 +3056,11 @@ async function renderProgress() {
   const now = new Date();
   const endDate = now;
   let startDate;
-  if (currentProgressRange === 0) {
+  const back = currentProgressRange === RANGE_SINCE_BACK
+    ? findComebackDay(await loadLoggedDays()) : null;
+  if (back != null) {
+    startDate = new Date(back);
+  } else if (currentProgressRange === 0) {
     const first = await db.entries.orderBy('timestamp').first();
     startDate = first ? startOfDay(new Date(first.timestamp)) : startOfDay(addDays(endDate, -29));
   } else {
@@ -2858,8 +3076,8 @@ async function renderProgress() {
   chartsEl.textContent = '';
 
   // Days inside the user-selected range only (for the top three charts).
-  const rangeStartTs = startOfDay(startDate).getTime();
-  const rangeDays = days.filter(d => new Date(d.date + 'T00:00:00').getTime() >= rangeStartTs);
+  const rangeStartStr = startOfDay(startDate).toISOString().slice(0, 10);
+  const rangeDays = days.filter(d => d.date >= rangeStartStr);
   // startOfDay → ISO matches how day records are keyed, so the partial current day
   // is reliably dropped from the net-balance chart (avoids a phantom huge deficit).
   const todayStr = startOfDay(now).toISOString().slice(0, 10);
@@ -2894,8 +3112,9 @@ function initProgressPanel() {
   const chipRow = document.getElementById('progress-range-chips');
   if (!btn || !overlay) return;
 
-  btn.addEventListener('click', () => {
+  btn.addEventListener('click', async () => {
     overlay.classList.remove('hidden');
+    await refreshRangeChips();
     renderProgress();
   });
   closeBtn.addEventListener('click', () => overlay.classList.add('hidden'));
@@ -2906,6 +3125,7 @@ function initProgressPanel() {
       for (const c of chipRow.querySelectorAll('.range-chip')) c.classList.remove('is-active');
       chip.classList.add('is-active');
       currentProgressRange = parseInt(chip.dataset.range, 10);
+      rangeChosen = true;
       renderProgress();
     });
   }
@@ -2975,6 +3195,16 @@ function init() {
   rebuildFrequentFoods();
   rebuildFrequentWorkouts();
   refreshAll();
+  processPhotoQueue({ force: true }); // a fresh open always retries
+  window.addEventListener('online', () => {
+    processPhotoQueue({ force: true });
+    queueSheetSync();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    processPhotoQueue();
+    queueSheetSync();
+  });
 }
 
 init();

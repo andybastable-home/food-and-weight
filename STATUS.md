@@ -1,10 +1,12 @@
 # Status
 
 ## Current state
-**v1.8.2 — special meals** (fresh-start plan phase 1, `.plans/fresh-start/`). the **Log Food** form has a **🚫** (special meal) button beside Save, and special entries show 🚫; the whole day then has a balance of zero in every average, chart and verdict.
-- **Check on the Pixel:** log one, see the tile and the row; next day, Progress charts and the sheet round trip (`calorie_source = special`).
+**v1.9.0 — snap and eat, easy to come back** (fresh-start phases 3 and 4, awaiting the Pixel check). The **📷** beside Save logs the meal the moment the photo is taken; the number arrives later (after 5 failed tries: type one, or keep as special). The selected row has **Edit**. Days logged of the last 7, a welcome line after 3 empty days, a "Since back" chart range, and empty days no longer count in the weekly bars.
+- **Check on the Pixel:** snap in flight mode, close, reopen online; the number reaches the Sheet and survives a Refresh.
 
-**v1.8.4 — Gemini can't hang** (fresh-start phase 2). ✨ finishes within 20 s and falls back once to a second model on its own, saying so ("via …"). Models: photos 3.6 Flash then 3.5 Flash-Lite, text and activity the reverse.
+**Special meals (v1.8.2):** 🚫 beside Save; that day's balance is zero everywhere.
+
+**Gemini can't hang (v1.8.4):** 20 s limit with one automatic fallback ("via …").
 - **Open (R9):** photo model order is provisional until compared on a few real meal photos.
 
 **v1.7.0.** Photo safety net:
