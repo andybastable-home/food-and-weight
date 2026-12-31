@@ -31,3 +31,9 @@ Committed directly to main at Andy's request (no PR).
 PR: https://github.com/andybastable-home/food-and-weight/pull/2
 - 20 s limit with one automatic fallback, new model list, removed the "Try with Gemini 2.5" button. v1.8.3.
 - Tested with a faked network only.
+
+## 2026-12-31 15:00, phases 3 and 4: Snap and eat, Easy to come back to
+PR: https://github.com/andybastable-home/food-and-weight/pull/3
+- Done together on one branch at Andy's request. Phase 2 was tested and working. v1.9.0.
+- Photo queue, Snap button, Edit on selected rows, days logged, welcome line, "Since back" range, weekly bars skip empty days.
+- Checked in headless Chrome with a faked Gemini and no Sheet. Sheet writes, camera and Google Photos untested.

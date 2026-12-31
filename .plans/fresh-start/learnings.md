@@ -31,3 +31,10 @@ Andy was happy for Claude to test with a throwaway headless Chrome driven from a
 ## 2026-12-31 08:50, phase 2
 Google's docs confirm image input on 3.6/3.8 Flash and 3.5/3.1 Flash-Lite, and the generateContent field generationConfig.thinkingConfig.thinkingLevel. 3.1 Flash-Lite shuts down 2027-05-07. Free-tier limits are only shown in AI Studio. Not confirmed: thinking level together with responseMimeType (no real API call made yet).
 R9 stays open. Provisional order is in PHOTO_MODELS / TEXT_MODELS in app.js.
+
+## 2026-12-31 15:00, phases 3 and 4
+The Sheet pull is sheet-wins, so an edit that hadn't been pushed was lost on the next open. Entries now carry `dirty` until the row update succeeds, and background sheet writes go through queueSheetSync, one at a time.
+A page load must retry the photo queue at once: an attempt killed by a reload otherwise sits out the retry gap.
+Snap replaced the in-field camera button.
+In headless tests, Page.addScriptToEvaluateOnNewDocument needs Page.enable first, or the fake is silently missing.
+Noticed, not fixed: the selected row never shows its kcal (buildDeleteConfirmRow inserts it before the label has a parent).
